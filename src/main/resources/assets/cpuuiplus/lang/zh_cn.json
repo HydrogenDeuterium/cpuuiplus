@@ -20,9 +20,9 @@
   "cpuuiplus.diag.output_blocked": "输出堵塞",
   "cpuuiplus.diag.upstream_pending": "上游待派工",
   "cpuuiplus.diag.tooltip": "原因: %s",
-  "cpuuiplus.diag.missing_line": "缺 %s ×%s",
+  "cpuuiplus.diag.missing_line": "缺 %s %s/%s",
   "cpuuiplus.diag.chip_count": "%s · %s 种",
-  "cpuuiplus.diag.chip_have_need": "%s %s %s/%s",
+  "cpuuiplus.diag.chip_have_need": "%s %s/%s",
   "cpuuiplus.plan.missing_only": "只看缺料",
   "cpuuiplus.plan.all": "全部",
   "cpuuiplus.plan.count": "缺料 %s · %s/%s"

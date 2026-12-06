@@ -44,9 +44,9 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
     }
 
     /**
-     * Chip for a row that is only planned (not executing yet): the old inspector's
-     * "have / need" hint, using the worst-covered missing input so the number shows
-     * how far away dispatch actually is.
+     * Chip for a row that is only planned (not executing yet): {@code have / need}
+     * of the worst-covered missing input. The item itself is intentionally omitted
+     * here to keep the narrow row readable; the tooltip names it.
      */
     public Component pendingChip() {
         Missing worst = worstMissing();
@@ -55,7 +55,7 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
         }
         Component label = Component.translatable(code.translationKey()).withStyle(code.color());
         MutableComponent text = Component.translatable("cpuuiplus.diag.chip_have_need",
-                label, worst.key().getDisplayName(), Long.toString(worst.have()), Long.toString(worst.need()));
+                label, Long.toString(worst.have()), Long.toString(worst.need()));
         return Component.literal(" \u00b7 ").append(text.withStyle(code.color()));
     }
 
@@ -80,7 +80,7 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
 
     public Component missingLine(Missing m) {
         return Component.translatable("cpuuiplus.diag.missing_line",
-                m.key().getDisplayName(), Long.toString(m.deficit()))
+                m.key().getDisplayName(), Long.toString(m.have()), Long.toString(m.need()))
                 .withStyle(code.color());
     }
 }
