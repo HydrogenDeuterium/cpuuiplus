@@ -70,7 +70,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.4.1.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.5.0.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
 同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 
@@ -90,10 +90,14 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   - `CraftConfirmScreenMixin` 把 `drawFG` / `updateBeforeRender` 里对 `menu.getPlan()` 的调用
     `@Redirect` 成过滤后的 `CraftingPlanSummary`（按 plan 实例 + 过滤版本缓存），同时负责滚动条归零；
     `menu` 本身的计划不动，所以「开始合成」提交的仍是全量计划。
-- 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 base64，
-  原始字节预算 14000（base64 后约 18.7k 字符，低于 AE2 的 32767 上限）。
+- 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 deflate +
+  base64；原始字节预算 24000，编码后字符上限 30000（AE2 的 `@GuiSync` 字符串上限 32767），
+  超限时按条目折半截断，解码失败一律当作「没有诊断」。
 - 服务端只读：反射读 `CraftingCpuLogic.job`、`ExecutingCraftingJob.tasks/waitingFor`，
   不改任何合成状态；任何异常只记一次并降级为客户端 chip。
+- 翻倍供应适配：AE2 的 `IInput.getMultiplier()` 本身已经包含 EAEP 智能翻倍的倍率，不需要额外乘；
+  GTL 的 ME 样板缓冲仓 / ME 合成 IO 会按任务剩余批次一次抽取/推送（`TaskProgress.value`），
+  诊断对这类供应器按「输入 × 剩余批次」计算需求，否则会把整批需求低估成单批而误报「可派工」。
 - UI 用 Forge `ScreenEvent` 驱动（Init/Render/Mouse/Key/Char），`EditBox` 只作为状态对象，
   不注册成 widget，避免与 AE2 自己的控件生命周期打架。
 - 排序使用单一全序比较器（不依赖上一帧 rank，无迟滞），从根上规避 TimSort 契约问题。
@@ -107,6 +111,8 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   `me.towdium.jecharacters.utils.Match` 的签名，拼音会静默失效（不会崩），需要跟着更新。
 - 只增强 `CraftingCPUScreen`；将来 AE2 若改类名/方法签名，mixin 会启动失败（`defaultRequire: 1`），需跟着更新。
 - 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工的样板会显示为「等待上游」。
+- 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
+  `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。
 - 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
 - 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。

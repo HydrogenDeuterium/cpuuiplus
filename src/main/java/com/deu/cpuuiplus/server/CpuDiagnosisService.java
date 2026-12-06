@@ -8,6 +8,7 @@ import appeng.api.stacks.GenericStack;
 import appeng.crafting.execution.CraftingCpuLogic;
 import appeng.crafting.execution.ExecutingCraftingJob;
 import appeng.crafting.inv.ListCraftingInventory;
+import appeng.crafting.pattern.AEProcessingPattern;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
@@ -50,10 +51,20 @@ public final class CpuDiagnosisService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int MAX_MISSING = 4;
 
+    /**
+     * Interfaces used by GTL's batch dispatch: a provider of one of these types
+     * receives the whole remaining task progress in a single push, so the
+     * inputs of one dispatch are {@code input.getMultiplier() * remainingBatches}.
+     */
+    private static final String GTL_ME_PATTERN_PART = "IMEPatternPartMachine";
+    private static final String GTL_ME_CRAFT_IO_PART = "IMECraftIOPart";
+
     private static boolean errorLogged;
     private static final Field JOB_FIELD = field(CraftingCpuLogic.class, "job");
     private static final Field TASKS_FIELD = field(ExecutingCraftingJob.class, "tasks");
     private static final Field WAITING_FOR_FIELD = field(ExecutingCraftingJob.class, "waitingFor");
+    private static final Field TASK_VALUE_FIELD = fieldByName(
+            "appeng.crafting.execution.ExecutingCraftingJob$TaskProgress", "value");
 
     private CpuDiagnosisService() {
     }
@@ -68,6 +79,51 @@ public final class CpuDiagnosisService {
                     "server-side diagnosis disabled", owner.getSimpleName(), name);
             return null;
         }
+    }
+
+    private static Field fieldByName(String className, String name) {
+        try {
+            return field(Class.forName(className), name);
+        } catch (ClassNotFoundException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** @return the remaining batches of one job task, at least 1 */
+    private static long remainingBatches(Object taskProgress) {
+        if (TASK_VALUE_FIELD == null || taskProgress == null) {
+            return 1L;
+        }
+        try {
+            return Math.max(1L, TASK_VALUE_FIELD.getLong(taskProgress));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return 1L;
+        }
+    }
+
+    /**
+     * @return true when the provider dispatches a whole task batch at once
+     * (GTL ME pattern buffers / ME crafting IO parts)
+     */
+    private static boolean isBatchProvider(ICraftingProvider provider) {
+        Class<?> type = provider.getClass();
+        return implementsNamed(type, GTL_ME_PATTERN_PART)
+                || implementsNamed(type, GTL_ME_CRAFT_IO_PART);
+    }
+
+    private static boolean implementsNamed(Class<?> type, String namePart) {
+        if (type == null) {
+            return false;
+        }
+        if (type.getName().contains(namePart)) {
+            return true;
+        }
+        for (Class<?> itf : type.getInterfaces()) {
+            if (implementsNamed(itf, namePart)) {
+                return true;
+            }
+        }
+        return implementsNamed(type.getSuperclass(), namePart);
     }
 
     /**
@@ -130,8 +186,8 @@ public final class CpuDiagnosisService {
             if (primary == null || primary.what() == null || !seen.add(primary.what())) {
                 continue;
             }
-            result.add(diagnosePattern(pattern, primary.what(), inventory, waitingFor,
-                    upstreamOutputs, crafting, cantStore, finalOutput));
+            result.add(diagnosePattern(pattern, primary.what(), remainingBatches(rawTasks.get(key)),
+                    inventory, waitingFor, upstreamOutputs, crafting, cantStore, finalOutput));
         }
         return result;
     }
@@ -149,6 +205,7 @@ public final class CpuDiagnosisService {
     }
 
     private static DiagEntry diagnosePattern(IPatternDetails pattern, AEKey output,
+                                             long remainingBatches,
                                              ListCraftingInventory inventory,
                                              ListCraftingInventory waitingFor,
                                              Set<AEKey> upstreamOutputs,
@@ -159,6 +216,17 @@ public final class CpuDiagnosisService {
             return new DiagEntry(output, DiagCode.OUTPUT_BLOCKED, List.of());
         }
 
+        List<ICraftingProvider> providers = new ArrayList<>();
+        if (crafting != null) {
+            for (ICraftingProvider provider : crafting.getProviders(pattern)) {
+                providers.add(provider);
+            }
+        }
+        // GTL's executeCrafting extracts the remaining task progress in one go when
+        // the pattern is pushed to an ME pattern buffer / ME crafting IO part.
+        boolean batchDispatch = pattern instanceof AEProcessingPattern
+                && providers.stream().anyMatch(CpuDiagnosisService::isBatchProvider);
+
         List<DiagEntry.Missing> missing = new ArrayList<>(MAX_MISSING);
         boolean inFlight = false;
         boolean queuedUpstream = false;
@@ -167,7 +235,8 @@ public final class CpuDiagnosisService {
             if (possible == null || possible.length == 0) {
                 continue;
             }
-            long needed = Math.max(1L, input.getMultiplier());
+            long multiplier = Math.max(1L, input.getMultiplier());
+            long needed = batchDispatch ? saturatingMultiply(multiplier, remainingBatches) : multiplier;
             AEKey chosen = possible[0].what();
             long available = -1L;
             for (GenericStack stack : possible) {
@@ -206,32 +275,28 @@ public final class CpuDiagnosisService {
             return new DiagEntry(output, code, missing);
         }
 
-        boolean anyProvider = false;
         boolean locked = false;
         boolean busy = false;
-        if (crafting != null) {
-            for (ICraftingProvider provider : crafting.getProviders(pattern)) {
-                anyProvider = true;
-                if (provider instanceof PatternProviderLogic providerLogic) {
-                    try {
-                        LockCraftingMode mode = providerLogic.getCraftingLockedReason();
-                        if (mode != null && mode != LockCraftingMode.NONE) {
-                            locked = true;
-                        }
-                    } catch (RuntimeException ignored) {
-                        // provider does not expose a lock reason; keep the rest of the check
-                    }
-                }
+        for (ICraftingProvider provider : providers) {
+            if (provider instanceof PatternProviderLogic providerLogic) {
                 try {
-                    if (provider.isBusy()) {
-                        busy = true;
+                    LockCraftingMode mode = providerLogic.getCraftingLockedReason();
+                    if (mode != null && mode != LockCraftingMode.NONE) {
+                        locked = true;
                     }
                 } catch (RuntimeException ignored) {
-                    // ignore a single misbehaving provider
+                    // provider does not expose a lock reason; keep the rest of the check
                 }
             }
+            try {
+                if (provider.isBusy()) {
+                    busy = true;
+                }
+            } catch (RuntimeException ignored) {
+                // ignore a single misbehaving provider
+            }
         }
-        if (!anyProvider) {
+        if (providers.isEmpty()) {
             return new DiagEntry(output, DiagCode.NO_PROVIDER, List.of());
         }
         if (locked) {
@@ -241,6 +306,14 @@ public final class CpuDiagnosisService {
             return new DiagEntry(output, DiagCode.BUSY, List.of());
         }
         return new DiagEntry(output, DiagCode.READY, List.of());
+    }
+
+    private static long saturatingMultiply(long left, long right) {
+        try {
+            return Math.multiplyExact(left, right);
+        } catch (ArithmeticException e) {
+            return Long.MAX_VALUE;
+        }
     }
 }
 
