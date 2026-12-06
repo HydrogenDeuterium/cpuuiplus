@@ -36,6 +36,7 @@ public final class CpuUiPlus {
         private static final ForgeConfigSpec.BooleanValue SHOW_CHIPS;
         private static final ForgeConfigSpec.BooleanValue SEARCH;
         private static final ForgeConfigSpec.BooleanValue PLAN_SEARCH;
+        private static final ForgeConfigSpec.BooleanValue JECH_PINYIN;
         private static final ForgeConfigSpec.BooleanValue DEBUG_LOG;
 
         static {
@@ -57,6 +58,10 @@ public final class CpuUiPlus {
                     .comment("Enable the search box and the 'missing only' filter on the " +
                             "crafting plan preview.")
                     .define("planSearchEnabled", true);
+            JECH_PINYIN = builder
+                    .comment("Use Just Enough Characters for pinyin search when it is installed. " +
+                            "Pinyin is unavailable without that mod.")
+                    .define("jecharactersPinyin", true);
             DEBUG_LOG = builder
                     .comment("Write verbose cpuuiplus diagnostics to logs/latest.log. " +
                             "Turn on while reporting a bug.")
@@ -86,6 +91,10 @@ public final class CpuUiPlus {
 
         public static boolean planSearchEnabled() {
             return PLAN_SEARCH.get();
+        }
+
+        public static boolean jecharactersPinyin() {
+            return JECH_PINYIN.get();
         }
 
         public static boolean debugLogging() {

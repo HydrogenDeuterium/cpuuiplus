@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.deu'
-version = '0.4.0'
+version = '0.4.1'
 
 java {
     toolchain {
@@ -26,6 +26,9 @@ dependencies {
 
     // AE2 只做编译期依赖，运行时使用整合包里自带的 AE2
     compileOnly files("${project.projectDir}/libs/appliedenergistics2-forge-15.4.10.jar")
+    // 可选软依赖：JECh 提供拼音匹配。只在编译期引用，运行时靠反射调用，
+    // 未安装时拼音搜索自动失效。
+    compileOnly files("${project.projectDir}/libs/jecharacters-1.20.1-forge-4.6.12.jar")
 }
 
 tasks.withType(JavaCompile).configureEach {

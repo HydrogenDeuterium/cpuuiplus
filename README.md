@@ -17,6 +17,7 @@
 | 卡住原因（服务端） | 装服务端时，chip 换成「缺料 / 上游待派工 / 等待上游 / 无供应器 / 供应器锁定 / 供应器忙碌 / 输出堵塞 / 可派工」，tooltip 列出缺料明细（最多 4 项）；服务端没装则自动退回上面的状态 chip |
 | 智能排序（SMART） | 执行中 > 等待派工 > 已存入 > 空；同级按 active / pending / stored 数量降序，最后按 serial 稳定排序。整条比较链单调，不会触发 `Comparison method violates its general contract` |
 | 搜索过滤 | CPU 界面下方搜索框，按物品显示名或注册名过滤，空格分词表示 AND |
+| 拼音搜索（可选） | 装了 [Just Enough Characters](https://github.com/Towdium/JustEnoughCharacters) 时，搜索框直接支持全拼/首字母/混合输入，并沿用 JECh 的模糊音等设置；没装时退回普通包含匹配 |
 | `@modid` 语法 | `@gtceu 铂` → 只看 GTCEu 的物品再叠关键词；`@minecraft` 同理 |
 | 排序切换 | 搜索框右侧按钮在「智能 / 原版」之间切换，原版模式交给 AE2 自己排序 |
 | 计数 | 右侧显示 `可见/总数` |
@@ -49,6 +50,7 @@
 | `showStatusChips` | true | 是否显示状态 chip 与 tooltip 状态行 |
 | `searchEnabled` | true | 是否显示搜索框 |
 | `planSearchEnabled` | true | 是否在合成计划预览界面显示搜索框与「只看缺料」筛选 |
+| `jecharactersPinyin` | true | 装了 JECh 时是否启用拼音匹配；没有 JECh 时该项无效 |
 | `debugLogging` | false | 把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），排查问题时打开 |
 
 `config/cpuuiplus-common.toml`（COMMON，专用服务器也生效）
@@ -68,8 +70,9 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.4.0.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
-存在（AE2 作为 `compileOnly` 依赖，不打进产物）。
+产物：`build/libs/cpuuiplus-0.4.1.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
+同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 
 > 注意：Gradle 需要写 `~/.gradle`，在 DSH 的 `workspace-write` 沙箱下会报
 > `Could not initialize native services`，构建请用 `danger-full-access`。
@@ -100,7 +103,8 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - chip 是描述行第 4 行，22px 行高已经接近上限；再加行会溢出，需要改成图标列。
 - 过滤后 `status` 条目数变少，AE2 的「取消合成」按钮按可见条目数决定是否可用——全过滤掉时按钮会变灰，这是 AE2 自身逻辑。
 - 原版模式不重排（保留服务器下发的顺序）。
-- 拼音搜索按约定暂缓，仅预留了过滤入口（`CpuTableModel#matches`），后续加拼音映射表即可。
+- 拼音搜索依赖 Just Enough Characters：未安装时只有原名/id 包含匹配；JECh 大版本升级若改动
+  `me.towdium.jecharacters.utils.Match` 的签名，拼音会静默失效（不会崩），需要跟着更新。
 - 只增强 `CraftingCPUScreen`；将来 AE2 若改类名/方法签名，mixin 会启动失败（`defaultRequire: 1`），需跟着更新。
 - 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工的样板会显示为「等待上游」。
 - 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。

@@ -21,7 +21,7 @@
   "cpuuiplus.diag.upstream_pending": "Upstream queued",
   "cpuuiplus.diag.tooltip": "Reason: %s",
   "cpuuiplus.diag.missing_line": "Missing %s x%s",
-  "cpuuiplus.diag.chip_count": "%s x%s",
+  "cpuuiplus.diag.chip_count": "%s · %s kinds",
   "cpuuiplus.plan.missing_only": "Missing",
   "cpuuiplus.plan.all": "All",
   "cpuuiplus.plan.count": "Missing %s · %s/%s"

@@ -1,6 +1,8 @@
 package com.deu.cpuuiplus.client;
 
 import appeng.api.stacks.AEKey;
+import com.deu.cpuuiplus.CpuUiPlus;
+import com.deu.cpuuiplus.compat.JechCompat;
 
 import java.util.List;
 import java.util.Locale;
@@ -35,12 +37,28 @@ public final class KeyQuery {
                 String mod = token.substring(1);
                 hit = !mod.isEmpty() && (modId.contains(mod) || id.startsWith(mod + ":"));
             } else {
-                hit = displayName.contains(token) || id.contains(token);
+                hit = displayName.contains(token)
+                        || id.contains(token)
+                        || pinyinHit(displayName, token);
             }
             if (!hit) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Pinyin matching is provided by Just Enough Characters when it is
+     * installed; otherwise the plain substring match above is the only path.
+     */
+    private static boolean pinyinHit(String displayName, String token) {
+        try {
+            return CpuUiPlus.CpuUiConfig.jecharactersPinyin()
+                    && JechCompat.available()
+                    && JechCompat.contains(displayName, token);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 }
