@@ -8,7 +8,8 @@
   ],
   "client": [
     "CraftingCPUScreenMixin",
-    "CraftingStatusTableRendererMixin"
+    "CraftingStatusTableRendererMixin",
+    "CraftConfirmScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

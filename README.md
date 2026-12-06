@@ -29,6 +29,15 @@
 - 聚焦时：`Esc` 先清空再失焦，`Enter` 失焦，点击搜索框外失焦
 - 过滤/排序立即生效；关闭界面不保留搜索词
 
+### 合成计划预览
+
+下单前弹出的合成计划预览（`CraftConfirmScreen`）下方同样有搜索框：
+
+- 搜索语法与 CPU 界面一致（空格 AND、`@modid`、`Ctrl+F`、`Esc`/`Enter`）。
+- 「全部 / 只看缺料」按钮切换：只看缺料时按缺口数量从大到小排，缺什么料一目了然。
+- 右侧计数 `缺料 N · 可见/总数`：N 是本次计划里缺料的**物品种类数**（不是数量）。
+- 只改变显示，**不影响下单**：开始合成时服务端用的仍是完整计划。
+
 ### 配置
 
 `config/cpuuiplus-client.toml`
@@ -39,6 +48,7 @@
 | `defaultSortMode` | SMART | 每次打开界面时的初始排序 |
 | `showStatusChips` | true | 是否显示状态 chip 与 tooltip 状态行 |
 | `searchEnabled` | true | 是否显示搜索框 |
+| `planSearchEnabled` | true | 是否在合成计划预览界面显示搜索框与「只看缺料」筛选 |
 | `debugLogging` | false | 把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），排查问题时打开 |
 
 `config/cpuuiplus-common.toml`（COMMON，专用服务器也生效）
@@ -58,7 +68,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.2.0.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.4.0.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）。
 
 > 注意：Gradle 需要写 `~/.gradle`，在 DSH 的 `workspace-write` 沙箱下会报
@@ -66,7 +76,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 
 ## 实现要点
 
-- 三个 mixin：
+- 四个 mixin：
   - `CraftingCPUScreenMixin` 挂在 `postUpdate(CraftingStatus)` 的 HEAD/TAIL：
     HEAD 把过滤视图还原成 `fullStatus`，保证 AE2 的增量合并基于全量；
     TAIL 保存全量、构建过滤视图、再把 `status` 换成视图。
@@ -74,6 +84,9 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
     的 RETURN 追加 chip 与 tooltip 行（`cancellable = true`）。
   - `CraftingCPUMenuMixin` 在服务端 `broadcastChanges` 的 HEAD 计算每行原因，写进
     `@Unique @GuiSync(2) String`，借 AE2 自己的字段同步下发；按 tick 节流，只在内容变化时赋值。
+  - `CraftConfirmScreenMixin` 把 `drawFG` / `updateBeforeRender` 里对 `menu.getPlan()` 的调用
+    `@Redirect` 成过滤后的 `CraftingPlanSummary`（按 plan 实例 + 过滤版本缓存），同时负责滚动条归零；
+    `menu` 本身的计划不动，所以「开始合成」提交的仍是全量计划。
 - 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 base64，
   原始字节预算 14000（base64 后约 18.7k 字符，低于 AE2 的 32767 上限）。
 - 服务端只读：反射读 `CraftingCpuLogic.job`、`ExecutingCraftingJob.tasks/waitingFor`，

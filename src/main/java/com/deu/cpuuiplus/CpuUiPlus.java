@@ -35,6 +35,7 @@ public final class CpuUiPlus {
         private static final ForgeConfigSpec.EnumValue<SortMode> DEFAULT_SORT;
         private static final ForgeConfigSpec.BooleanValue SHOW_CHIPS;
         private static final ForgeConfigSpec.BooleanValue SEARCH;
+        private static final ForgeConfigSpec.BooleanValue PLAN_SEARCH;
         private static final ForgeConfigSpec.BooleanValue DEBUG_LOG;
 
         static {
@@ -52,6 +53,10 @@ public final class CpuUiPlus {
             SEARCH = builder
                     .comment("Enable the search box below the crafting status table.")
                     .define("searchEnabled", true);
+            PLAN_SEARCH = builder
+                    .comment("Enable the search box and the 'missing only' filter on the " +
+                            "crafting plan preview.")
+                    .define("planSearchEnabled", true);
             DEBUG_LOG = builder
                     .comment("Write verbose cpuuiplus diagnostics to logs/latest.log. " +
                             "Turn on while reporting a bug.")
@@ -77,6 +82,10 @@ public final class CpuUiPlus {
 
         public static boolean searchEnabled() {
             return SEARCH.get();
+        }
+
+        public static boolean planSearchEnabled() {
+            return PLAN_SEARCH.get();
         }
 
         public static boolean debugLogging() {
