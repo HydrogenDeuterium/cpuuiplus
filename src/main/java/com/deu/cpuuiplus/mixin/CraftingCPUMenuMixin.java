@@ -42,7 +42,10 @@ public abstract class CraftingCPUMenuMixin implements CpuDiagnosisAccessor {
     public String cpuuiplus$diagnosis = "";
 
     @Unique
-    private long cpuuiplus$lastScanTick = Long.MIN_VALUE;
+    private long cpuuiplus$lastScanTick = -1L;
+
+    @Unique
+    private boolean cpuuiplus$emptyLogged;
 
     @Unique
     private boolean cpuuiplus$errorLogged;
@@ -58,16 +61,27 @@ public abstract class CraftingCPUMenuMixin implements CpuDiagnosisAccessor {
                 return;
             }
             long now = level.getGameTime();
-            if (now - cpuuiplus$lastScanTick < CpuServerConfig.scanIntervalTicks()) {
+            // lastScanTick == -1 marks "never scanned": now - (-1) would be fine,
+            // but a Long.MIN_VALUE sentinel overflows and skips every scan.
+            if (cpuuiplus$lastScanTick >= 0
+                    && now - cpuuiplus$lastScanTick < CpuServerConfig.scanIntervalTicks()) {
                 return;
             }
             cpuuiplus$lastScanTick = now;
 
             List<DiagEntry> entries = CpuDiagnosisService.diagnose(cpu);
             String encoded = DiagCodec.encode(entries);
+            if (entries.isEmpty()) {
+                if (!cpuuiplus$emptyLogged) {
+                    cpuuiplus$emptyLogged = true;
+                    CpuUiPlus.debug("diagnosis empty: no running job or no pattern tasks");
+                }
+                return;
+            }
             if (!encoded.equals(cpuuiplus$diagnosis)) {
                 cpuuiplus$diagnosis = encoded;
-                CpuUiPlus.debug("diagnosis updated: {} task rows", entries.size());
+                CpuUiPlus.debug("diagnosis updated: {} task rows, payload {} chars",
+                        entries.size(), encoded.length());
             }
         } catch (RuntimeException | LinkageError e) {
             if (!cpuuiplus$errorLogged) {

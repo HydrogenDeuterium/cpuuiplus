@@ -1,6 +1,7 @@
 package com.deu.cpuuiplus.client;
 
 import appeng.api.stacks.AEKey;
+import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
 import com.deu.cpuuiplus.diag.CpuDiagnosisAccessor;
 import com.deu.cpuuiplus.diag.DiagCodec;
@@ -40,6 +41,8 @@ public final class CpuDiagnosisClient {
         if (!payload.equals(cachedPayload)) {
             cachedPayload = payload;
             cached = DiagCodec.decode(payload);
+            CpuUiPlus.debug("diagnosis applied: {} rows (payload {} chars)",
+                    cached.size(), payload.length());
         }
         return cached.get(key);
     }

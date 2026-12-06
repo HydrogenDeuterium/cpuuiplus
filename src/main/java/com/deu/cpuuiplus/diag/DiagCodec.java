@@ -4,11 +4,15 @@ import appeng.api.stacks.AEKey;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
 
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
+import java.util.zip.Inflater;
 
 /**
  * Encodes the server-side diagnosis into a single string for AE2's
@@ -16,8 +20,9 @@ import java.util.Map;
  *
  * <p>AE2 syncs only primitive/string fields, and its string limit is 32767
  * characters. The payload is therefore written into a {@link FriendlyByteBuf}
- * (using AE2's own key serialization, so no two keys can ever collide) and
- * base64-encoded. An empty string means "no diagnosis available".</p>
+ * (using AE2's own key serialization, so no two keys can ever collide),
+ * deflated (item ids repeat a lot) and base64-encoded. An empty string means
+ * "no diagnosis available".</p>
  */
 public final class DiagCodec {
 
@@ -25,12 +30,14 @@ public final class DiagCodec {
     }
 
     /**
-     * AE2's {@code @GuiSync} strings are limited to 32767 characters and are
-     * written with {@code writeUtf}, which throws for longer values. Base64
-     * expands the payload by 4/3, so the raw budget is kept below 14000 bytes;
-     * entries are added in order until the budget is exhausted.
+     * Raw byte budget before compression; base64 of the *compressed* bytes must
+     * stay below {@link #MAX_SYNC_CHARS}. Uncompressed base64 of this size is
+     * 32000 characters, which is already the upper bound we can afford.
      */
-    private static final int BYTE_BUDGET = 14000;
+    private static final int RAW_BUDGET = 24000;
+
+    /** Leave headroom below AE2's 32767 character limit. */
+    private static final int MAX_SYNC_CHARS = 30000;
 
     private static final int MAX_ENTRIES = 4096;
 
@@ -38,31 +45,44 @@ public final class DiagCodec {
         if (entries == null || entries.isEmpty()) {
             return "";
         }
-        List<byte[]> encoded = new ArrayList<>(Math.min(entries.size(), 128));
+        List<DiagEntry> subset = new ArrayList<>(entries);
+        String encoded = build(subset);
+        // Compression usually shrinks this a lot; if an exotic key set does not,
+        // drop the tail of the rows instead of exceeding the sync limit.
+        while (encoded.length() > MAX_SYNC_CHARS && subset.size() > 1) {
+            subset = new ArrayList<>(subset.subList(0, subset.size() / 2));
+            encoded = build(subset);
+        }
+        return encoded.length() > MAX_SYNC_CHARS ? "" : encoded;
+    }
+
+    private static String build(List<DiagEntry> entries) {
+        List<byte[]> parts = new ArrayList<>(Math.min(entries.size(), 128));
         int bytes = 0;
         for (DiagEntry entry : entries) {
             byte[] part = encodeEntry(entry);
-            if (bytes + part.length > BYTE_BUDGET) {
+            if (bytes + part.length > RAW_BUDGET) {
                 break;
             }
-            encoded.add(part);
+            parts.add(part);
             bytes += part.length;
         }
-        if (encoded.isEmpty()) {
+        if (parts.isEmpty()) {
             return "";
         }
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(bytes + 4));
+        byte[] raw;
         try {
-            buf.writeVarInt(encoded.size());
-            for (byte[] part : encoded) {
+            buf.writeVarInt(parts.size());
+            for (byte[] part : parts) {
                 buf.writeBytes(part);
             }
-            byte[] data = new byte[buf.readableBytes()];
-            buf.readBytes(data);
-            return Base64.getEncoder().encodeToString(data);
+            raw = new byte[buf.readableBytes()];
+            buf.readBytes(raw);
         } finally {
             buf.release();
         }
+        return Base64.getEncoder().encodeToString(deflate(raw));
     }
 
     private static byte[] encodeEntry(DiagEntry entry) {
@@ -83,6 +103,51 @@ public final class DiagCodec {
         }
     }
 
+    private static byte[] deflate(byte[] raw) {
+        Deflater deflater = new Deflater(Deflater.BEST_SPEED);
+        try {
+            deflater.setInput(raw);
+            deflater.finish();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, raw.length / 2));
+            byte[] chunk = new byte[1024];
+            while (!deflater.finished()) {
+                out.write(chunk, 0, deflater.deflate(chunk));
+            }
+            return out.toByteArray();
+        } finally {
+            deflater.end();
+        }
+    }
+
+    private static byte[] inflate(byte[] compressed) throws DataFormatException {
+        Inflater inflater = new Inflater();
+        try {
+            inflater.setInput(compressed);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, compressed.length * 2));
+            byte[] chunk = new byte[1024];
+            // The server payload is a few kilobytes of ids; refuse anything that
+            // claims to inflate into megabytes (corrupt or hostile input).
+            int total = 0;
+            while (!inflater.finished()) {
+                int read = inflater.inflate(chunk);
+                if (read == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) {
+                        break;
+                    }
+                    continue;
+                }
+                total += read;
+                if (total > 256 * 1024) {
+                    throw new DataFormatException("diagnosis payload too large");
+                }
+                out.write(chunk, 0, read);
+            }
+            return out.toByteArray();
+        } finally {
+            inflater.end();
+        }
+    }
+
     /**
      * Decodes a payload produced by {@link #encode(List)}. Returns an empty map
      * for an empty or unreadable payload; a broken payload must never crash the
@@ -93,7 +158,7 @@ public final class DiagCodec {
             return Map.of();
         }
         try {
-            byte[] data = Base64.getDecoder().decode(encoded);
+            byte[] data = inflate(Base64.getDecoder().decode(encoded));
             FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(data));
             try {
                 int count = buf.readVarInt();
@@ -120,7 +185,7 @@ public final class DiagCodec {
             } finally {
                 buf.release();
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | DataFormatException e) {
             return Map.of();
         }
     }

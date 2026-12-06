@@ -19,5 +19,6 @@
   "cpuuiplus.diag.busy": "Provider busy",
   "cpuuiplus.diag.output_blocked": "Output blocked",
   "cpuuiplus.diag.tooltip": "Reason: %s",
-  "cpuuiplus.diag.missing_line": "Missing %s x%s"
+  "cpuuiplus.diag.missing_line": "Missing %s x%s",
+  "cpuuiplus.diag.chip_count": "%s x%s"
 }

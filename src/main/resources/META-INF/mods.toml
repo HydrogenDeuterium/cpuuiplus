@@ -4,7 +4,7 @@ license="MIT"
 
 [[mods]]
 modId="cpuuiplus"
-version="0.2.0"
+version="0.2.1"
 displayName="AE2 Crafting CPU UI Plus"
 authors="deu"
 description='''

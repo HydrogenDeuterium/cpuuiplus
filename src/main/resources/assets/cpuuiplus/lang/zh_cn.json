@@ -19,5 +19,6 @@
   "cpuuiplus.diag.busy": "供应器忙碌",
   "cpuuiplus.diag.output_blocked": "输出堵塞",
   "cpuuiplus.diag.tooltip": "原因: %s",
-  "cpuuiplus.diag.missing_line": "缺 %s ×%s"
+  "cpuuiplus.diag.missing_line": "缺 %s ×%s",
+  "cpuuiplus.diag.chip_count": "%s ×%s"
 }

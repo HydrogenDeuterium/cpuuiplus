@@ -24,8 +24,12 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
     }
 
     public Component chip() {
-        return Component.literal(" \u00b7 ")
-                .append(Component.translatable(code.translationKey()).withStyle(code.color()));
+        Component label = Component.translatable(code.translationKey()).withStyle(code.color());
+        if (!missing.isEmpty()) {
+            label = Component.translatable("cpuuiplus.diag.chip_count", label, missing.size())
+                    .withStyle(code.color());
+        }
+        return Component.literal(" \u00b7 ").append(label);
     }
 
     public Component tooltipLine() {
