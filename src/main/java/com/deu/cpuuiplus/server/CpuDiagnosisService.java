@@ -110,6 +110,16 @@ public final class CpuDiagnosisService {
         boolean cantStore = logic.isCantStoreItems();
         GenericStack finalOutput = logic.getFinalJobOutput();
 
+        Set<AEKey> upstreamOutputs = new LinkedHashSet<>();
+        for (Object taskPattern : rawTasks.keySet()) {
+            if (taskPattern instanceof IPatternDetails details) {
+                GenericStack output = details.getPrimaryOutput();
+                if (output != null && output.what() != null) {
+                    upstreamOutputs.add(output.what());
+                }
+            }
+        }
+
         List<DiagEntry> result = new ArrayList<>(rawTasks.size());
         Set<AEKey> seen = new LinkedHashSet<>();
         for (Object key : rawTasks.keySet()) {
@@ -121,7 +131,7 @@ public final class CpuDiagnosisService {
                 continue;
             }
             result.add(diagnosePattern(pattern, primary.what(), inventory, waitingFor,
-                    crafting, cantStore, finalOutput));
+                    upstreamOutputs, crafting, cantStore, finalOutput));
         }
         return result;
     }
@@ -141,6 +151,7 @@ public final class CpuDiagnosisService {
     private static DiagEntry diagnosePattern(IPatternDetails pattern, AEKey output,
                                              ListCraftingInventory inventory,
                                              ListCraftingInventory waitingFor,
+                                             Set<AEKey> upstreamOutputs,
                                              CraftingService crafting,
                                              boolean cantStore,
                                              GenericStack finalOutput) {
@@ -149,7 +160,8 @@ public final class CpuDiagnosisService {
         }
 
         List<DiagEntry.Missing> missing = new ArrayList<>(MAX_MISSING);
-        boolean waitingUpstream = false;
+        boolean inFlight = false;
+        boolean queuedUpstream = false;
         for (IPatternDetails.IInput input : pattern.getInputs()) {
             GenericStack[] possible = input.getPossibleInputs();
             if (possible == null || possible.length == 0) {
@@ -177,15 +189,21 @@ public final class CpuDiagnosisService {
                 continue;
             }
             if (waitingFor != null && waitingFor.list.get(chosen) > 0) {
-                waitingUpstream = true;
+                // Already extracted for a dispatched pattern: on its way back.
+                inFlight = true;
+            } else if (chosen != null && upstreamOutputs.contains(chosen)) {
+                // Produced by a task of this job that has not been dispatched yet.
+                queuedUpstream = true;
             }
             if (missing.size() < MAX_MISSING) {
                 missing.add(new DiagEntry.Missing(chosen, needed - Math.max(0L, available)));
             }
         }
         if (!missing.isEmpty()) {
-            return new DiagEntry(output,
-                    waitingUpstream ? DiagCode.WAITING_UPSTREAM : DiagCode.MISSING, missing);
+            DiagCode code = inFlight ? DiagCode.WAITING_UPSTREAM
+                    : queuedUpstream ? DiagCode.UPSTREAM_PENDING
+                    : DiagCode.MISSING;
+            return new DiagEntry(output, code, missing);
         }
 
         boolean anyProvider = false;

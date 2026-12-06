@@ -17,7 +17,9 @@ public enum DiagCode {
     NO_PROVIDER("no_provider", ChatFormatting.RED),
     LOCKED("locked", ChatFormatting.RED),
     BUSY("busy", ChatFormatting.YELLOW),
-    OUTPUT_BLOCKED("output_blocked", ChatFormatting.RED);
+    OUTPUT_BLOCKED("output_blocked", ChatFormatting.RED),
+    /** The missing input is produced by another task of the same job that has not been dispatched yet. */
+    UPSTREAM_PENDING("upstream_pending", ChatFormatting.YELLOW);
 
     private final String key;
     private final ChatFormatting color;
