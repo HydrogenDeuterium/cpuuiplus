@@ -53,8 +53,6 @@ public abstract class CraftingCPUScreenMixin implements CpuUiScreenAccess {
             this.cpuuiplus$fullStatus = this.status;
             CpuTableModel model = cpuuiplus$model();
             model.accept(this.status);
-            CpuUiPlus.debug("postUpdate: full={} entries={} view={} mode={}",
-                    incoming.isFullStatus(), model.totalCount(), model.visibleCount(), model.mode());
             if (model.needsTransform()) {
                 this.status = model.applied();
             }

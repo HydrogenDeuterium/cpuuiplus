@@ -52,6 +52,8 @@ public final class CpuTableModel {
     private String query = "";
     private List<String> tokens = List.of();
     private CpuUiState ui;
+    private int loggedSize = -1;
+    private boolean loggedFull;
 
     public CpuTableModel(SortMode initialMode) {
         this.mode = initialMode;
@@ -81,8 +83,13 @@ public final class CpuTableModel {
         startItemCount = status.getStartItemCount();
         hasData = true;
         rebuildView();
-        CpuUiPlus.debug("status accepted: entries={} full={} view={}",
-                base.size(), status.isFullStatus(), view.size());
+        // Server pushes the status every tick; only log when something changed.
+        if (base.size() != loggedSize || status.isFullStatus() != loggedFull) {
+            loggedSize = base.size();
+            loggedFull = status.isFullStatus();
+            CpuUiPlus.debug("status accepted: entries={} full={} view={}",
+                    base.size(), status.isFullStatus(), view.size());
+        }
     }
 
     public CraftingStatus applied() {
