@@ -36,6 +36,7 @@
 | `defaultSortMode` | SMART | 每次打开界面时的初始排序 |
 | `showStatusChips` | true | 是否显示状态 chip 与 tooltip 状态行 |
 | `searchEnabled` | true | 是否显示搜索框 |
+| `debugLogging` | false | 把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），排查问题时打开 |
 
 ## 构建
 

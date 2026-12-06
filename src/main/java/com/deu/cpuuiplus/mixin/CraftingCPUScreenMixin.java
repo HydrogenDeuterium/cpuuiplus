@@ -2,6 +2,7 @@ package com.deu.cpuuiplus.mixin;
 
 import appeng.client.gui.me.crafting.CraftingCPUScreen;
 import appeng.menu.me.crafting.CraftingStatus;
+import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
 import com.deu.cpuuiplus.client.CpuTableModel;
 import com.deu.cpuuiplus.client.CpuUiScreenAccess;
@@ -17,6 +18,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Keeps the full status that AE2 merged internally, and replaces the status
  * the screen renders with the filtered/sorted view maintained by the model.
  * The next server update is merged against the full status again.
+ *
+ * <p>Any failure while transforming is logged once and the original AE2
+ * status is restored, so a broken enhancement cannot take the game down.</p>
  */
 @Mixin(CraftingCPUScreen.class)
 public abstract class CraftingCPUScreenMixin implements CpuUiScreenAccess {
@@ -30,6 +34,9 @@ public abstract class CraftingCPUScreenMixin implements CpuUiScreenAccess {
     @Unique
     private CraftingStatus cpuuiplus$fullStatus;
 
+    @Unique
+    private boolean cpuuiplus$errorLogged;
+
     @Inject(method = "postUpdate", at = @At("HEAD"), remap = false)
     private void cpuuiplus$restoreFullStatus(CraftingStatus incoming, CallbackInfo ci) {
         if (cpuuiplus$fullStatus != null) {
@@ -42,11 +49,24 @@ public abstract class CraftingCPUScreenMixin implements CpuUiScreenAccess {
         if (!CpuUiConfig.enabled() || this.status == null) {
             return;
         }
-        this.cpuuiplus$fullStatus = this.status;
-        CpuTableModel model = cpuuiplus$model();
-        model.accept(this.status);
-        if (model.needsTransform()) {
-            this.status = model.applied();
+        try {
+            this.cpuuiplus$fullStatus = this.status;
+            CpuTableModel model = cpuuiplus$model();
+            model.accept(this.status);
+            CpuUiPlus.debug("postUpdate: full={} entries={} view={} mode={}",
+                    incoming.isFullStatus(), model.totalCount(), model.visibleCount(), model.mode());
+            if (model.needsTransform()) {
+                this.status = model.applied();
+            }
+        } catch (RuntimeException | LinkageError e) {
+            if (cpuuiplus$fullStatus != null) {
+                this.status = cpuuiplus$fullStatus;
+            }
+            if (!cpuuiplus$errorLogged) {
+                cpuuiplus$errorLogged = true;
+                CpuUiPlus.LOGGER.error("[cpuuiplus] failed to build filtered view, " +
+                        "falling back to AE2's own status for this session", e);
+            }
         }
     }
 

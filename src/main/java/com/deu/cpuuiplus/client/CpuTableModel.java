@@ -3,6 +3,7 @@ package com.deu.cpuuiplus.client;
 import appeng.api.stacks.AEKey;
 import appeng.menu.me.crafting.CraftingStatus;
 import appeng.menu.me.crafting.CraftingStatusEntry;
+import com.deu.cpuuiplus.CpuUiPlus;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -80,6 +81,8 @@ public final class CpuTableModel {
         startItemCount = status.getStartItemCount();
         hasData = true;
         rebuildView();
+        CpuUiPlus.debug("status accepted: entries={} full={} view={}",
+                base.size(), status.isFullStatus(), view.size());
     }
 
     public CraftingStatus applied() {
@@ -103,6 +106,8 @@ public final class CpuTableModel {
         if (hasData) {
             screen.cpuuiplus$applyStatus(applied());
         }
+        CpuUiPlus.debug("view refreshed: mode={} query='{}' visible={}/{}",
+                mode, query, view.size(), base.size());
     }
 
     private void rebuildView() {

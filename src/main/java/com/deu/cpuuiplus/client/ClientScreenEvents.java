@@ -45,6 +45,8 @@ public final class ClientScreenEvents {
         }
         // Recreate on every init so a window resize picks up the new height.
         model.setUi(new CpuUiState(model, access));
+        CpuUiPlus.debug("screen init: {} {}x{}", event.getScreen().getClass().getName(),
+                event.getScreen().width, event.getScreen().height);
     }
 
     @SubscribeEvent

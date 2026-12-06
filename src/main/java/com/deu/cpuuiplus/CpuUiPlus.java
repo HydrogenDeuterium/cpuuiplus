@@ -1,9 +1,11 @@
 package com.deu.cpuuiplus;
 
+import com.mojang.logging.LogUtils;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
+import org.slf4j.Logger;
 
 import com.deu.cpuuiplus.client.SortMode;
 
@@ -15,10 +17,12 @@ import com.deu.cpuuiplus.client.SortMode;
 public final class CpuUiPlus {
 
     public static final String MOD_ID = "cpuuiplus";
+    public static final Logger LOGGER = LogUtils.getLogger();
 
     public CpuUiPlus() {
         ModLoadingContext.get().registerConfig(
                 ModConfig.Type.CLIENT, CpuUiConfig.SPEC, "cpuuiplus-client.toml");
+        LOGGER.info("[cpuuiplus] loaded, all enhancements are client-side only");
     }
 
     public static final class CpuUiConfig {
@@ -28,6 +32,7 @@ public final class CpuUiPlus {
         private static final ForgeConfigSpec.EnumValue<SortMode> DEFAULT_SORT;
         private static final ForgeConfigSpec.BooleanValue SHOW_CHIPS;
         private static final ForgeConfigSpec.BooleanValue SEARCH;
+        private static final ForgeConfigSpec.BooleanValue DEBUG_LOG;
 
         static {
             ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -44,6 +49,10 @@ public final class CpuUiPlus {
             SEARCH = builder
                     .comment("Enable the search box below the crafting status table.")
                     .define("searchEnabled", true);
+            DEBUG_LOG = builder
+                    .comment("Write verbose cpuuiplus diagnostics to logs/latest.log. " +
+                            "Turn on while reporting a bug.")
+                    .define("debugLogging", false);
             builder.pop();
             SPEC = builder.build();
         }
@@ -65,6 +74,20 @@ public final class CpuUiPlus {
 
         public static boolean searchEnabled() {
             return SEARCH.get();
+        }
+
+        public static boolean debugLogging() {
+            return DEBUG_LOG.get();
+        }
+    }
+
+    /**
+     * Opt-in diagnostics; logging at INFO so the lines show up with the default
+     * log4j level once {@code debugLogging} is enabled in the config.
+     */
+    public static void debug(String message, Object... args) {
+        if (CpuUiConfig.debugLogging()) {
+            LOGGER.info("[cpuuiplus] " + message, args);
         }
     }
 }

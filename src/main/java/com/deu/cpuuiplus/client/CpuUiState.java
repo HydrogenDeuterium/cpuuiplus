@@ -1,5 +1,6 @@
 package com.deu.cpuuiplus.client;
 
+import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
 
 import net.minecraft.client.Minecraft;
@@ -52,6 +53,8 @@ public final class CpuUiState {
             model.setQuery(value);
             model.refresh(access);
         });
+        CpuUiPlus.debug("ui created: screen={} gui=({},{}) strip=({},{})",
+                screen.getClass().getSimpleName(), access.cpuuiplus$guiLeft(), guiTop, x, y);
     }
 
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
@@ -112,7 +115,10 @@ public final class CpuUiState {
         }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             if (!search.getValue().isEmpty()) {
+                // setValue() does not fire the responder, so refresh explicitly.
                 search.setValue("");
+                model.setQuery("");
+                model.refresh(access);
             } else {
                 search.setFocused(false);
             }
