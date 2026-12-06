@@ -60,6 +60,24 @@
 | `serverDiagnosis` | true | 是否在服务端计算每行卡住原因并同步给界面 |
 | `diagnosisIntervalTicks` | 5 | 同一 CPU 两次扫描的最小间隔（1–40 tick），调大更省性能 |
 
+## 与其他 mod 的关系
+
+| Mod | 关系 | 说明 |
+|---|---|---|
+| AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen`，只读增强、不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
+| ExtendedAE Plus（EAEP） | 兼容 | 智能翻倍样板是 `ScaledProcessingPattern`，其 `IInput.getMultiplier()` 已含翻倍倍率，诊断直接按该值判断需求；EAEP 对 `CraftingService.getProviders` 的解包不影响我们遍历 providers |
+| GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查 |
+| Just Enough Characters | 可选 | 拼音匹配的软依赖（反射调用 `Match.contains`），只编译期引用、不打包；未安装时退回普通包含匹配 |
+| AE2 Crafting Time（ae2ct） | 兼容 | 它负责 ETA / `DELAYED`，我们负责逐行原因与搜索排序，互不改对方逻辑；同装时 chip 仍附加在描述行末尾 |
+| AdvancedAE | 兼容 | 装了 EAEP 时缩放样板可能是 `ScaledProcessingPatternAdv`，我们只依赖 `IPatternDetails` 接口 |
+| EMI / JEI | 无关 | 搜索只作用于 CPU 状态表与计划预览，不接管物品面板或终端搜索 |
+| AE2 UEL Modern | 不兼容 | 它是整包替换 AE2，本 mod 的 mixin 目标不存在或签名不同，不要同装 |
+| NeoECO | 功能重叠 | 它自带 CPU 状态页（分页、排序、搜索、定位机器），与本 mod 目标重合，建议二选一 |
+| 旧原型 `aecpuinspector` | 冲突 | 注入同一个 CPU 界面会重复追加 chip，需禁用（可改名 `.disabled`） |
+
+AE2 只验证到 15.4.10：其他 15.x 补丁若改了上述类的私有字段或方法名，诊断会降级，
+但 `defaultRequire: 1` 的 mixin 可能直接启动失败。升级 AE2 前先核对注入点签名。
+
 ## 构建
 
 需要 JDK 17 与 Gradle 8.14（本机路径见 `gradle.properties` 的
