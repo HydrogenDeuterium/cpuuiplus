@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.deu.cpuuiplus.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "CraftingCPUScreenMixin",
+    "CraftingStatusTableRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

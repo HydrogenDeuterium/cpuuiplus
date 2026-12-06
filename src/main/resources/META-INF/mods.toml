@@ -1,0 +1,34 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="cpuuiplus"
+version="0.1.0"
+displayName="AE2 Crafting CPU UI Plus"
+authors="deu"
+description='''
+Client-side enhancements for the AE2 crafting CPU status screen:
+status chips, status-first sorting and a search box. No server-side changes.
+'''
+
+[[dependencies.cpuuiplus]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.cpuuiplus]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.20.2)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.cpuuiplus]]
+    modId="ae2"
+    mandatory=true
+    versionRange="[15.4.0,15.5.0)"
+    ordering="NONE"
+    side="BOTH"

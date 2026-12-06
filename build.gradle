@@ -1,0 +1,46 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle'
+}
+
+group = 'com.deu'
+version = '0.1.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.minecraftforge.net/' }
+}
+
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.3.7'
+
+    // AE2 只做编译期依赖，运行时使用整合包里自带的 AE2
+    compileOnly files("${project.projectDir}/libs/appliedenergistics2-forge-15.4.10.jar")
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+jar {
+    archiveBaseName = 'cpuuiplus'
+    manifest.attributes([
+        'MixinConfigs': 'cpuuiplus.mixins.json',
+        'Specification-Title': 'cpuuiplus',
+        'Specification-Vendor': 'deu',
+        'Specification-Version': '1',
+        'Implementation-Title': 'AE2 Crafting CPU UI Plus',
+        'Implementation-Version': version,
+        'Implementation-Vendor': 'deu'
+    ])
+}
