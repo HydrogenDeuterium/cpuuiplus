@@ -1,17 +1,20 @@
 # AE2 合成处理器 UI+ / cpuuiplus
 
-给 AE2 合成 CPU 状态界面加**状态标签、智能排序、搜索过滤**的纯客户端附属模组。
-不改变合成逻辑，不往服务器写数据，服务器端不需要装。
+给 AE2 合成 CPU 状态界面加**状态标签、卡住原因、智能排序、搜索过滤**的附属模组。
+不改变合成逻辑，不往服务器写数据以外的内容，服务器端可选。
 
 - Minecraft 1.20.1 / Forge 47.x
 - 依赖 AE2 `15.4.x`（在 15.4.10 上开发与验证）
-- 客户端专用（`ModConfig.Type.CLIENT`）
+
+界面增强本身是纯客户端；「卡住原因」由服务端只读计算后通过 AE2 的 `@GuiSync` 同步。
+客户端进没有装本模组的服务器时自动退回纯客户端的状态 chip。
 
 ## 功能
 
 | 功能 | 说明 |
 |---|---|
 | 状态 chip | 每个合成条目描述行末尾追加 `· 执行中 / · 等待派工 / · 已存入`，悬停 tooltip 同步显示 |
+| 卡住原因（服务端） | 装服务端时，chip 换成「缺料 / 等待上游 / 无供应器 / 供应器锁定 / 供应器忙碌 / 输出堵塞 / 可派工」，tooltip 列出缺料明细（最多 4 项）；服务端没装则自动退回上面的状态 chip |
 | 智能排序（SMART） | 执行中 > 等待派工 > 已存入 > 空；同级按 active / pending / stored 数量降序，最后按 serial 稳定排序。整条比较链单调，不会触发 `Comparison method violates its general contract` |
 | 搜索过滤 | CPU 界面下方搜索框，按物品显示名或注册名过滤，空格分词表示 AND |
 | `@modid` 语法 | `@gtceu 铂` → 只看 GTCEu 的物品再叠关键词；`@minecraft` 同理 |
@@ -38,6 +41,13 @@
 | `searchEnabled` | true | 是否显示搜索框 |
 | `debugLogging` | false | 把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），排查问题时打开 |
 
+`config/cpuuiplus-common.toml`（COMMON，专用服务器也生效）
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `serverDiagnosis` | true | 是否在服务端计算每行卡住原因并同步给界面 |
+| `diagnosisIntervalTicks` | 5 | 同一 CPU 两次扫描的最小间隔（1–40 tick），调大更省性能 |
+
 ## 构建
 
 需要 JDK 17 与 Gradle 8.14（本机路径见 `gradle.properties` 的
@@ -48,7 +58,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.1.0.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.2.0.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）。
 
 > 注意：Gradle 需要写 `~/.gradle`，在 DSH 的 `workspace-write` 沙箱下会报
@@ -56,12 +66,18 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 
 ## 实现要点
 
-- 两个 mixin：
+- 三个 mixin：
   - `CraftingCPUScreenMixin` 挂在 `postUpdate(CraftingStatus)` 的 HEAD/TAIL：
     HEAD 把过滤视图还原成 `fullStatus`，保证 AE2 的增量合并基于全量；
     TAIL 保存全量、构建过滤视图、再把 `status` 换成视图。
   - `CraftingStatusTableRendererMixin` 在 `getEntryDescription` / `getEntryTooltip`
-    的 RETURN 追加 chip 与 tooltip 行。
+    的 RETURN 追加 chip 与 tooltip 行（`cancellable = true`）。
+  - `CraftingCPUMenuMixin` 在服务端 `broadcastChanges` 的 HEAD 计算每行原因，写进
+    `@Unique @GuiSync(2) String`，借 AE2 自己的字段同步下发；按 tick 节流，只在内容变化时赋值。
+- 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 base64，
+  原始字节预算 14000（base64 后约 18.7k 字符，低于 AE2 的 32767 上限）。
+- 服务端只读：反射读 `CraftingCpuLogic.job`、`ExecutingCraftingJob.tasks/waitingFor`，
+  不改任何合成状态；任何异常只记一次并降级为客户端 chip。
 - UI 用 Forge `ScreenEvent` 驱动（Init/Render/Mouse/Key/Char），`EditBox` 只作为状态对象，
   不注册成 widget，避免与 AE2 自己的控件生命周期打架。
 - 排序使用单一全序比较器（不依赖上一帧 rank，无迟滞），从根上规避 TimSort 契约问题。
@@ -73,4 +89,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 原版模式不重排（保留服务器下发的顺序）。
 - 拼音搜索按约定暂缓，仅预留了过滤入口（`CpuTableModel#matches`），后续加拼音映射表即可。
 - 只增强 `CraftingCPUScreen`；将来 AE2 若改类名/方法签名，mixin 会启动失败（`defaultRequire: 1`），需跟着更新。
+- 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工的样板会显示为「等待上游」。
+- 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。
+- 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。

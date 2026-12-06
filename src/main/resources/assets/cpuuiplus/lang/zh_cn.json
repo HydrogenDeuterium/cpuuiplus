@@ -9,5 +9,15 @@
   "cpuuiplus.chip.stored": "已存入",
   "cpuuiplus.tooltip.active": "正在合成",
   "cpuuiplus.tooltip.waiting": "等待原料或派工",
-  "cpuuiplus.tooltip.stored": "已存入网络"
+  "cpuuiplus.tooltip.stored": "已存入网络",
+  "cpuuiplus.diag.unknown": "未知",
+  "cpuuiplus.diag.ready": "可派工",
+  "cpuuiplus.diag.waiting_upstream": "等待上游",
+  "cpuuiplus.diag.missing": "缺料",
+  "cpuuiplus.diag.no_provider": "无供应器",
+  "cpuuiplus.diag.locked": "供应器锁定",
+  "cpuuiplus.diag.busy": "供应器忙碌",
+  "cpuuiplus.diag.output_blocked": "输出堵塞",
+  "cpuuiplus.diag.tooltip": "原因: %s",
+  "cpuuiplus.diag.missing_line": "缺 %s ×%s"
 }

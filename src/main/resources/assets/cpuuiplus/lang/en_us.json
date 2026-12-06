@@ -9,5 +9,15 @@
   "cpuuiplus.chip.stored": "Stored",
   "cpuuiplus.tooltip.active": "Being crafted now",
   "cpuuiplus.tooltip.waiting": "Waiting for inputs or dispatch",
-  "cpuuiplus.tooltip.stored": "Already stored in the network"
+  "cpuuiplus.tooltip.stored": "Already stored in the network",
+  "cpuuiplus.diag.unknown": "Unknown",
+  "cpuuiplus.diag.ready": "Ready",
+  "cpuuiplus.diag.waiting_upstream": "Upstream",
+  "cpuuiplus.diag.missing": "Missing",
+  "cpuuiplus.diag.no_provider": "No provider",
+  "cpuuiplus.diag.locked": "Provider locked",
+  "cpuuiplus.diag.busy": "Provider busy",
+  "cpuuiplus.diag.output_blocked": "Output blocked",
+  "cpuuiplus.diag.tooltip": "Reason: %s",
+  "cpuuiplus.diag.missing_line": "Missing %s x%s"
 }

@@ -3,7 +3,9 @@ package com.deu.cpuuiplus.mixin;
 import appeng.menu.me.crafting.CraftingStatusEntry;
 import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
+import com.deu.cpuuiplus.client.CpuDiagnosisClient;
 import com.deu.cpuuiplus.client.CpuRowStatus;
+import com.deu.cpuuiplus.diag.DiagEntry;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -17,6 +19,10 @@ import java.util.List;
 /**
  * Adds a short status chip to every crafting status row and a matching line
  * to its tooltip.
+ *
+ * <p>When the server provided a diagnosis for the row (why the task cannot be
+ * dispatched), that reason replaces the coarse client-side status chip; missing
+ * inputs are listed in the tooltip.</p>
  *
  * <p>Both injections are {@code cancellable = true}: the callback replaces the
  * returned list via {@link CallbackInfoReturnable#setReturnValue}, which the
@@ -41,13 +47,13 @@ public abstract class CraftingStatusTableRendererMixin {
             return;
         }
         try {
-            CpuRowStatus status = CpuRowStatus.of(entry);
-            if (status == CpuRowStatus.NONE) {
+            Component chip = cpuuiplus$chip(entry);
+            if (chip == null) {
                 return;
             }
             List<Component> current = cir.getReturnValue();
             List<Component> updated = current == null ? new ArrayList<>() : new ArrayList<>(current);
-            updated.add(status.chip());
+            updated.add(chip);
             cir.setReturnValue(updated);
         } catch (RuntimeException | LinkageError e) {
             cpuuiplus$logOnce("getEntryDescription", e);
@@ -66,17 +72,42 @@ public abstract class CraftingStatusTableRendererMixin {
             return;
         }
         try {
-            CpuRowStatus status = CpuRowStatus.of(entry);
-            if (status == CpuRowStatus.NONE) {
+            List<Component> lines = cpuuiplus$tooltip(entry);
+            if (lines.isEmpty()) {
                 return;
             }
             List<Component> current = cir.getReturnValue();
             List<Component> updated = current == null ? new ArrayList<>() : new ArrayList<>(current);
-            updated.add(status.tooltipLine());
+            updated.addAll(lines);
             cir.setReturnValue(updated);
         } catch (RuntimeException | LinkageError e) {
             cpuuiplus$logOnce("getEntryTooltip", e);
         }
+    }
+
+    @Unique
+    private static Component cpuuiplus$chip(CraftingStatusEntry entry) {
+        DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
+        if (diagnosis != null) {
+            return diagnosis.chip();
+        }
+        CpuRowStatus status = CpuRowStatus.of(entry);
+        return status == CpuRowStatus.NONE ? null : status.chip();
+    }
+
+    @Unique
+    private static List<Component> cpuuiplus$tooltip(CraftingStatusEntry entry) {
+        DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
+        if (diagnosis != null) {
+            List<Component> lines = new ArrayList<>(1 + diagnosis.missing().size());
+            lines.add(diagnosis.tooltipLine());
+            for (DiagEntry.Missing missing : diagnosis.missing()) {
+                lines.add(diagnosis.missingLine(missing));
+            }
+            return lines;
+        }
+        CpuRowStatus status = CpuRowStatus.of(entry);
+        return status == CpuRowStatus.NONE ? List.of() : List.of(status.tooltipLine());
     }
 
     private void cpuuiplus$logOnce(String where, Throwable e) {

@@ -22,7 +22,10 @@ public final class CpuUiPlus {
     public CpuUiPlus() {
         ModLoadingContext.get().registerConfig(
                 ModConfig.Type.CLIENT, CpuUiConfig.SPEC, "cpuuiplus-client.toml");
-        LOGGER.info("[cpuuiplus] loaded, all enhancements are client-side only");
+        ModLoadingContext.get().registerConfig(
+                ModConfig.Type.COMMON, CpuServerConfig.SPEC, "cpuuiplus-common.toml");
+        LOGGER.info("[cpuuiplus] loaded, UI enhancements are client-side, " +
+                "row diagnosis is computed on the server");
     }
 
     public static final class CpuUiConfig {
@@ -82,12 +85,53 @@ public final class CpuUiPlus {
     }
 
     /**
+     * Server/common settings. Registered as a COMMON config so the diagnosis
+     * also works on a dedicated server, where the client config is not loaded.
+     */
+    public static final class CpuServerConfig {
+
+        public static final ForgeConfigSpec SPEC;
+        private static final ForgeConfigSpec.BooleanValue SERVER_DIAGNOSIS;
+        private static final ForgeConfigSpec.IntValue SCAN_INTERVAL;
+
+        static {
+            ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+            builder.push("diagnosis");
+            SERVER_DIAGNOSIS = builder
+                    .comment("Compute why crafting tasks cannot be dispatched and sync the " +
+                            "reason to the crafting CPU screen.")
+                    .define("serverDiagnosis", true);
+            SCAN_INTERVAL = builder
+                    .comment("Minimum ticks between two diagnosis scans of the same CPU.")
+                    .defineInRange("diagnosisIntervalTicks", 5, 1, 40);
+            builder.pop();
+            SPEC = builder.build();
+        }
+
+        private CpuServerConfig() {
+        }
+
+        public static boolean serverDiagnosis() {
+            return SERVER_DIAGNOSIS.get();
+        }
+
+        public static int scanIntervalTicks() {
+            return SCAN_INTERVAL.get();
+        }
+    }
+
+    /**
      * Opt-in diagnostics; logging at INFO so the lines show up with the default
      * log4j level once {@code debugLogging} is enabled in the config.
      */
     public static void debug(String message, Object... args) {
-        if (CpuUiConfig.debugLogging()) {
-            LOGGER.info("[cpuuiplus] " + message, args);
+        try {
+            if (CpuUiConfig.debugLogging()) {
+                LOGGER.info("[cpuuiplus] " + message, args);
+            }
+        } catch (RuntimeException ignored) {
+            // The client config is not loaded on a dedicated server; logging a
+            // diagnostic line must never break the tick loop.
         }
     }
 }
