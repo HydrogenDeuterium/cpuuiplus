@@ -265,7 +265,7 @@ public final class CpuDiagnosisService {
                 queuedUpstream = true;
             }
             if (missing.size() < MAX_MISSING) {
-                missing.add(new DiagEntry.Missing(chosen, needed - Math.max(0L, available)));
+                missing.add(new DiagEntry.Missing(chosen, Math.max(0L, available), needed));
             }
         }
         if (!missing.isEmpty()) {

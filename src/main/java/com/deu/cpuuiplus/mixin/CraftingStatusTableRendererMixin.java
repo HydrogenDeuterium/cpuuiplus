@@ -89,10 +89,20 @@ public abstract class CraftingStatusTableRendererMixin {
     private static Component cpuuiplus$chip(CraftingStatusEntry entry) {
         DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
         if (diagnosis != null) {
+            // Only rows that are still purely planned get the "have / need" hint;
+            // executing or available rows are already clear from AE2's own lines.
+            if (cpuuiplus$plannedOnly(entry)) {
+                return diagnosis.pendingChip();
+            }
             return diagnosis.chip();
         }
         CpuRowStatus status = CpuRowStatus.of(entry);
         return status == CpuRowStatus.NONE ? null : status.chip();
+    }
+
+    @Unique
+    private static boolean cpuuiplus$plannedOnly(CraftingStatusEntry entry) {
+        return entry.getActiveAmount() <= 0L && entry.getPendingAmount() > 0L;
     }
 
     @Unique

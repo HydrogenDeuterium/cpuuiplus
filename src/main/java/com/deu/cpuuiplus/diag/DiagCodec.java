@@ -93,7 +93,8 @@ public final class DiagCodec {
             buf.writeVarInt(entry.missing().size());
             for (DiagEntry.Missing missing : entry.missing()) {
                 AEKey.writeKey(buf, missing.key());
-                buf.writeVarLong(missing.amount());
+                buf.writeVarLong(missing.have());
+                buf.writeVarLong(missing.need());
             }
             byte[] data = new byte[buf.readableBytes()];
             buf.readBytes(data);
@@ -175,7 +176,8 @@ public final class DiagCodec {
                     }
                     List<DiagEntry.Missing> missing = new ArrayList<>(missingCount);
                     for (int j = 0; j < missingCount; j++) {
-                        missing.add(new DiagEntry.Missing(AEKey.readKey(buf), buf.readVarLong()));
+                        missing.add(new DiagEntry.Missing(AEKey.readKey(buf),
+                                buf.readVarLong(), buf.readVarLong()));
                     }
                     if (key != null) {
                         result.put(key, new DiagEntry(key, code, List.copyOf(missing)));

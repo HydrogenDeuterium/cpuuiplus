@@ -2,6 +2,7 @@ package com.deu.cpuuiplus.diag;
 
 import appeng.api.stacks.AEKey;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 
 import java.util.List;
 
@@ -17,10 +18,20 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
     /**
      * One input that is missing from the CPU inventory.
      *
-     * @param key    the input item
-     * @param amount how many are still missing
+     * @param key  the input item
+     * @param have how much the CPU inventory currently holds
+     * @param need how much one dispatch of the pattern requires
      */
-    public record Missing(AEKey key, long amount) {
+    public record Missing(AEKey key, long have, long need) {
+
+        public long deficit() {
+            return Math.max(0L, need - have);
+        }
+
+        /** How much of the requirement is already covered, along [0, 1]. */
+        public double coverage() {
+            return need <= 0L ? 1.0d : Math.min(1.0d, (double) have / (double) need);
+        }
     }
 
     public Component chip() {
@@ -32,6 +43,36 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
         return Component.literal(" \u00b7 ").append(label);
     }
 
+    /**
+     * Chip for a row that is only planned (not executing yet): the old inspector's
+     * "have / need" hint, using the worst-covered missing input so the number shows
+     * how far away dispatch actually is.
+     */
+    public Component pendingChip() {
+        Missing worst = worstMissing();
+        if (worst == null || worst.key() == null) {
+            return chip();
+        }
+        Component label = Component.translatable(code.translationKey()).withStyle(code.color());
+        MutableComponent text = Component.translatable("cpuuiplus.diag.chip_have_need",
+                label, worst.key().getDisplayName(), Long.toString(worst.have()), Long.toString(worst.need()));
+        return Component.literal(" \u00b7 ").append(text.withStyle(code.color()));
+    }
+
+    /** @return the missing input with the lowest coverage (largest deficit on ties) */
+    public Missing worstMissing() {
+        Missing worst = null;
+        for (Missing candidate : missing) {
+            if (worst == null
+                    || candidate.coverage() < worst.coverage()
+                    || (candidate.coverage() == worst.coverage()
+                    && candidate.deficit() > worst.deficit())) {
+                worst = candidate;
+            }
+        }
+        return worst;
+    }
+
     public Component tooltipLine() {
         return Component.translatable("cpuuiplus.diag.tooltip",
                 Component.translatable(code.translationKey()).withStyle(code.color()));
@@ -39,7 +80,7 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
 
     public Component missingLine(Missing m) {
         return Component.translatable("cpuuiplus.diag.missing_line",
-                m.key().getDisplayName(), Long.toString(m.amount()))
+                m.key().getDisplayName(), Long.toString(m.deficit()))
                 .withStyle(code.color());
     }
 }
