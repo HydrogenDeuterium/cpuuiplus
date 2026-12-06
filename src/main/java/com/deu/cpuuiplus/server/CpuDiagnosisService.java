@@ -49,7 +49,8 @@ import java.util.Set;
 public final class CpuDiagnosisService {
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int MAX_MISSING = 4;
+    /** Upper bound of input requirements sent per row (tooltip shows the first few). */
+    private static final int MAX_REQUIREMENTS = 8;
 
     /**
      * Interfaces used by GTL's batch dispatch: a provider of one of these types
@@ -227,7 +228,10 @@ public final class CpuDiagnosisService {
         boolean batchDispatch = pattern instanceof AEProcessingPattern
                 && providers.stream().anyMatch(CpuDiagnosisService::isBatchProvider);
 
-        List<DiagEntry.Missing> missing = new ArrayList<>(MAX_MISSING);
+        // All requirements (missing and already covered) are sent: the tooltip lists
+        // them so the player can tell missing inputs from sufficiently stocked ones.
+        List<DiagEntry.Missing> requirements = new ArrayList<>(MAX_REQUIREMENTS);
+        boolean anyMissing = false;
         boolean inFlight = false;
         boolean queuedUpstream = false;
         for (IPatternDetails.IInput input : pattern.getInputs()) {
@@ -254,25 +258,29 @@ public final class CpuDiagnosisService {
                     available = amount;
                 }
             }
-            if (available >= needed) {
+            if (chosen == null) {
                 continue;
             }
-            if (waitingFor != null && waitingFor.list.get(chosen) > 0) {
-                // Already extracted for a dispatched pattern: on its way back.
-                inFlight = true;
-            } else if (chosen != null && upstreamOutputs.contains(chosen)) {
-                // Produced by a task of this job that has not been dispatched yet.
-                queuedUpstream = true;
+            boolean covered = available >= needed;
+            if (!covered) {
+                anyMissing = true;
+                if (waitingFor != null && waitingFor.list.get(chosen) > 0) {
+                    // Already extracted for a dispatched pattern: on its way back.
+                    inFlight = true;
+                } else if (upstreamOutputs.contains(chosen)) {
+                    // Produced by a task of this job that has not been dispatched yet.
+                    queuedUpstream = true;
+                }
             }
-            if (missing.size() < MAX_MISSING) {
-                missing.add(new DiagEntry.Missing(chosen, Math.max(0L, available), needed));
+            if (requirements.size() < MAX_REQUIREMENTS) {
+                requirements.add(new DiagEntry.Missing(chosen, Math.max(0L, available), needed));
             }
         }
-        if (!missing.isEmpty()) {
+        if (anyMissing) {
             DiagCode code = inFlight ? DiagCode.WAITING_UPSTREAM
                     : queuedUpstream ? DiagCode.UPSTREAM_PENDING
                     : DiagCode.MISSING;
-            return new DiagEntry(output, code, missing);
+            return new DiagEntry(output, code, requirements);
         }
 
         boolean locked = false;

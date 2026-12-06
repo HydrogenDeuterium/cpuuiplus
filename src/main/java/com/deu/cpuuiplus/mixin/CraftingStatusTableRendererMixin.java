@@ -109,10 +109,17 @@ public abstract class CraftingStatusTableRendererMixin {
     private static List<Component> cpuuiplus$tooltip(CraftingStatusEntry entry) {
         DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
         if (diagnosis != null) {
+            // Planned rows show the requirement list: have/need per input, missing
+            // first (worst coverage first), covered inputs in green.
+            if (cpuuiplus$plannedOnly(entry) && diagnosis.worstMissing() != null) {
+                return diagnosis.requirementLines(4);
+            }
             List<Component> lines = new ArrayList<>(1 + diagnosis.missing().size());
             lines.add(diagnosis.tooltipLine());
-            for (DiagEntry.Missing missing : diagnosis.missing()) {
-                lines.add(diagnosis.missingLine(missing));
+            for (DiagEntry.Missing requirement : diagnosis.missing()) {
+                if (requirement.isMissing()) {
+                    lines.add(diagnosis.missingLine(requirement));
+                }
             }
             return lines;
         }

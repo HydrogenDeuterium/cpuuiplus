@@ -14,8 +14,8 @@
 | 功能 | 说明 |
 |---|---|
 | 状态 chip | 每个合成条目描述行末尾追加 `· 执行中 / · 等待派工 / · 已存入`，悬停 tooltip 同步显示 |
-| 卡住原因（服务端） | 装服务端时，chip 换成「缺料 / 上游待派工 / 等待上游 / 无供应器 / 供应器锁定 / 供应器忙碌 / 输出堵塞 / 可派工」，tooltip 列出缺料明细（最多 4 项）；服务端没装则自动退回上面的状态 chip |
-| 计划行缺料详情 | 只对「计划合成」行（`pending>0` 且 `active==0`）：chip 显示原因 + 缺失比例最低那项的 `已有/需要`（如 `缺料 100/1000`），具体物品名只在悬停 tooltip 里列出，避免窄格子被长名字挤爆 |
+| 卡住原因（服务端） | 装服务端时，chip 换成「缺料 / 上游待派工 / 等待上游 / 无供应器 / 供应器锁定 / 供应器忙碌 / 输出堵塞 / 可派工」，tooltip 列出缺料明细；服务端没装则自动退回上面的状态 chip |
+| 计划行缺料详情 | 只对「计划合成」行（`pending>0` 且 `active==0`）：chip 固定显示 `等待原料：已有/需要`（取缺得最严重的那项，不含物品名）；悬停 tooltip 按缺料严重度列出 `已有/需要 物品名`，最多 4 行、超出用 `…`，缺的红字、已够的绿字 |
 | 智能排序（SMART） | 执行中 > 等待派工 > 已存入 > 空；同级按 active / pending / stored 数量降序，最后按 serial 稳定排序。整条比较链单调，不会触发 `Comparison method violates its general contract` |
 | 搜索过滤 | CPU 界面下方搜索框，按物品显示名或注册名过滤，空格分词表示 AND |
 | 拼音搜索（可选） | 装了 [Just Enough Characters](https://github.com/Towdium/JustEnoughCharacters) 时，搜索框直接支持全拼/首字母/混合输入，并沿用 JECh 的模糊音等设置；没装时退回普通包含匹配 |
@@ -89,7 +89,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.5.0.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.5.3.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
 同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 
@@ -130,10 +130,11 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   `me.towdium.jecharacters.utils.Match` 的签名，拼音会静默失效（不会崩），需要跟着更新。
 - 只增强 `CraftingCPUScreen`；将来 AE2 若改类名/方法签名，mixin 会启动失败（`defaultRequire: 1`），需跟着更新。
 - 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工的样板会显示为「等待上游」。
-- 计划行的 `已有/需要` 只取「前 4 个缺料项里比例最低」的那一个；chip 里不含物品名，具体缺什么在 tooltip 的 `缺 <物品> a/b` 行里。
+- 计划行 chip 固定显示「等待原料：已有/需要」，取缺得最严重的一项且不含物品名；tooltip 每行 `已有/需要 物品名`，最多 4 行、超出显示 `…`，缺的红字、已够的绿字。需求条目每条最多上报 8 个输入，超出的不进 tooltip（不影响 chip 的最差项选择）。
 - 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
   `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。
 - 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
 - 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。
+

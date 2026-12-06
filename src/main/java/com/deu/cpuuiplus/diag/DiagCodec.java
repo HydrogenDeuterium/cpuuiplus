@@ -31,10 +31,10 @@ public final class DiagCodec {
 
     /**
      * Raw byte budget before compression; base64 of the *compressed* bytes must
-     * stay below {@link #MAX_SYNC_CHARS}. Uncompressed base64 of this size is
-     * 32000 characters, which is already the upper bound we can afford.
+     * stay below {@link #MAX_SYNC_CHARS}. Rows are cut at this budget, so it is
+     * chosen to fit the requirement lists of large CPUs after deflation.
      */
-    private static final int RAW_BUDGET = 24000;
+    private static final int RAW_BUDGET = 48000;
 
     /** Leave headroom below AE2's 32767 character limit. */
     private static final int MAX_SYNC_CHARS = 30000;

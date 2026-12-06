@@ -23,6 +23,7 @@
   "cpuuiplus.diag.missing_line": "Missing %s %s/%s",
   "cpuuiplus.diag.chip_count": "%s · %s kinds",
   "cpuuiplus.diag.chip_have_need": "%s %s/%s",
+  "cpuuiplus.diag.waiting_inputs": "Waiting for: %s/%s",
   "cpuuiplus.plan.missing_only": "Missing",
   "cpuuiplus.plan.all": "All",
   "cpuuiplus.plan.count": "Missing %s · %s/%s"
