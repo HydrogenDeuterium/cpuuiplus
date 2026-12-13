@@ -7,7 +7,9 @@ import net.minecraft.network.FriendlyByteBuf;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.DataFormatException;
@@ -41,7 +43,7 @@ public final class DiagCodec {
     private static final int MAX_SYNC_CHARS = 30000;
 
     private static final int MAX_ENTRIES = 4096;
-    private static final int MAX_USAGE_KEYS = 512;
+    private static final int MAX_USAGE_KEYS = 4096;
     private static final int MAX_CONSUMERS = 8;
 
     public static String encode(List<DiagEntry> entries) {
@@ -64,12 +66,33 @@ public final class DiagCodec {
         if (usage == null || usage.isEmpty()) {
             return "";
         }
-        byte[] data = encodeUsage(usage);
-        if (data.length == 0) {
+        List<Map.Entry<AEKey, List<Consumer>>> ranked = new ArrayList<>(usage.entrySet());
+        ranked.sort(Comparator.comparing(entry -> sortId(entry.getKey())));
+        // If an exotic plan still exceeds the sync limit, keep the first half of
+        // the (stable) key order instead of dropping the whole payload.
+        while (!ranked.isEmpty()) {
+            Map<AEKey, List<Consumer>> subset = new LinkedHashMap<>();
+            for (Map.Entry<AEKey, List<Consumer>> entry : ranked) {
+                subset.put(entry.getKey(), entry.getValue());
+            }
+            byte[] data = encodeUsage(subset);
+            if (data.length == 0) {
+                return "";
+            }
+            String encoded = Base64.getEncoder().encodeToString(deflate(data));
+            if (encoded.length() <= MAX_SYNC_CHARS) {
+                return encoded;
+            }
+            ranked = new ArrayList<>(ranked.subList(0, ranked.size() / 2));
+        }
+        return "";
+    }
+
+    private static String sortId(AEKey key) {
+        if (key == null) {
             return "";
         }
-        String encoded = Base64.getEncoder().encodeToString(deflate(data));
-        return encoded.length() > MAX_SYNC_CHARS ? "" : encoded;
+        return String.valueOf(key.getId()) + "/" + key.getDisplayName().getString();
     }
 
     /** Decodes a usage-only payload; empty or broken input yields an empty map. */
@@ -163,7 +186,7 @@ public final class DiagCodec {
                     }
                     byte[] data = new byte[one.readableBytes()];
                     one.readBytes(data);
-                    if (written + data.length > RAW_BUDGET / 2) {
+                    if (written + data.length > RAW_BUDGET) {
                         break;
                     }
                     buf.writeBytes(data);

@@ -5,6 +5,7 @@ import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.api.stacks.KeyCounter;
+import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.diag.Consumer;
 
 import java.util.ArrayList;
@@ -48,6 +49,18 @@ public final class PlanUsageService {
         addKeys(visible, plan.missingItems());
         addKeys(visible, plan.usedItems());
         addKeys(visible, plan.emittedItems());
+        // Pattern outputs are rows too (crafted intermediates have neither a
+        // stored nor a missing amount), so they must be attributable as well.
+        for (IPatternDetails pattern : times.keySet()) {
+            if (pattern == null || pattern.getOutputs() == null) {
+                continue;
+            }
+            for (GenericStack output : pattern.getOutputs()) {
+                if (output != null && output.what() != null) {
+                    visible.add(output.what());
+                }
+            }
+        }
         if (visible.isEmpty()) {
             return Map.of();
         }
@@ -99,7 +112,28 @@ public final class PlanUsageService {
             }
             result.put(byKey.getKey(), List.copyOf(consumers));
         }
+        debugUnattributed(times.size(), visible, result);
         return Map.copyOf(result);
+    }
+
+    private static void debugUnattributed(int patterns, Set<AEKey> visible,
+                                          Map<AEKey, List<Consumer>> usage) {
+        StringBuilder missing = new StringBuilder();
+        for (AEKey key : visible) {
+            if (usage.containsKey(key)) {
+                continue;
+            }
+            if (missing.length() > 0) {
+                missing.append(", ");
+            }
+            missing.append(key.getDisplayName().getString());
+            if (missing.length() > 200) {
+                missing.append(", …");
+                break;
+            }
+        }
+        CpuUiPlus.debug("plan usage: {} patterns, {} rows, {} attributed rows; no consumer: [{}]",
+                patterns, visible.size(), usage.size(), missing);
     }
 
     private static void addKeys(Set<AEKey> target, KeyCounter source) {

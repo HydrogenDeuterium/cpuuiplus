@@ -93,7 +93,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.6.3.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.6.4.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
 同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 
@@ -119,7 +119,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 deflate +
   base64；原始字节预算 48000，编码后字符上限 30000（AE2 的 `@GuiSync` 字符串上限 32767），
   超限时按条目折半截断，解码失败一律当作「没有诊断」。
-- 计划预览的用途：`DiagCodec.encodeUsageOnly` 单独编码（每个物料 key → 最多 3 个 `目标配方 + 需求总量`，按总量降序），只覆盖计划行里出现过的 key（`missingItems ∪ usedItems ∪ emittedItems`），避免标签类输入把负载灌满；走 `CraftConfirmMenu` 自己的 `@GuiSync(20)` 字段，与 CPU 诊断负载互不复用。
+- 计划预览的用途：`DiagCodec.encodeUsageOnly` 单独编码（每个物料 key → 最多 3 个 `目标配方 + 需求总量`，按总量降序），只覆盖计划行里出现过的 key（`missingItems ∪ usedItems ∪ emittedItems ∪ 所有 pattern 输出`，所以「本计划合成后再消耗」的中间产物也能归因），避免标签类输入把负载灌满；走 `CraftConfirmMenu` 自己的 `@GuiSync(20)` 字段，与 CPU 诊断负载互不复用。
 - 服务端只读：反射读 `CraftingCpuLogic.job`、`ExecutingCraftingJob.tasks/waitingFor`，
   不改任何合成状态；任何异常只记一次并降级为客户端 chip。
 - 翻倍供应适配：AE2 的 `IInput.getMultiplier()` 本身已经包含 EAEP 智能翻倍的倍率，不需要额外乘；
@@ -144,7 +144,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
 - 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。计划行的「已有」= CPU 库存 + `waitingFor`（已派工上游欠本 CPU 的产出），所以上游做得越接近完成，比例越接近 100%；真正能否派工仍只看库存。
 - 「已派工上游欠的产出」来自 `waitingFor` 的预期产出计数，跨 CPU 的上游不会计入；如果某种料的产出被同一 job 的其它任务即时消耗，比例会停在低值但不算 bug。
-- 计划预览的「用于」来自 `ICraftingPlan.patternTimes()`：列表里的配方是计划内的配方（不是终端里所有配方），多候选输入只归因到第一个在计划行中出现的候选；标签类输入（任意木板）可能归因到某个实际未使用的候选，归属仅供参考。该项需要服务端也装本 mod，纯客户端预览不显示。
+- 计划预览的「用于」来自 `ICraftingPlan.patternTimes()`；每行都要能归因，计划内「先合成、再被下游消耗」的中间产物也在归因范围内，开 `debugLogging` 后日志会打印 `plan usage: … no consumer: [...]` 便于核对漏行；列表里的配方是计划内的配方（不是终端里所有配方），多候选输入只归因到第一个在计划行中出现的候选；标签类输入（任意木板）可能归因到某个实际未使用的候选，归属仅供参考。该项需要服务端也装本 mod，纯客户端预览不显示。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。
 
