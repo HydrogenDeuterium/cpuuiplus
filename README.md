@@ -89,7 +89,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.5.3.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.5.4.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
 同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 
@@ -134,7 +134,9 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
   `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。
 - 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
-- 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。
+- 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。计划行的「已有」= CPU 库存 + `waitingFor`（已派工上游欠本 CPU 的产出），所以上游做得越接近完成，比例越接近 100%；真正能否派工仍只看库存。
+- 「已派工上游欠的产出」来自 `waitingFor` 的预期产出计数，跨 CPU 的上游不会计入；如果某种料的产出被同一 job 的其它任务即时消耗，比例会停在低值但不算 bug。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。
+
 

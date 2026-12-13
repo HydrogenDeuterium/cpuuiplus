@@ -230,7 +230,9 @@ public final class CpuDiagnosisService {
 
         // All requirements (missing and already covered) are sent: the tooltip lists
         // them so the player can tell missing inputs from sufficiently stocked ones.
+        // Missing inputs are collected first so they always survive the per-row cap.
         List<DiagEntry.Missing> requirements = new ArrayList<>(MAX_REQUIREMENTS);
+        List<DiagEntry.Missing> coveredInputs = new ArrayList<>(MAX_REQUIREMENTS);
         boolean anyMissing = false;
         boolean inFlight = false;
         boolean queuedUpstream = false;
@@ -261,21 +263,33 @@ public final class CpuDiagnosisService {
             if (chosen == null) {
                 continue;
             }
+            // waitingFor holds the outputs that dispatched upstream patterns still
+            // owe this CPU, i.e. the part of the input that is already being
+            // produced. Counting it into "have" makes the have/need ratio track
+            // upstream progress instead of staying at the inventory value.
+            long inTransit = waitingFor == null ? 0L : Math.max(0L, waitingFor.list.get(chosen));
+            long have = Math.max(0L, available) + inTransit;
+            DiagEntry.Missing requirement = new DiagEntry.Missing(chosen, have, needed);
             boolean covered = available >= needed;
-            if (!covered) {
-                anyMissing = true;
-                if (waitingFor != null && waitingFor.list.get(chosen) > 0) {
-                    // Already extracted for a dispatched pattern: on its way back.
-                    inFlight = true;
-                } else if (upstreamOutputs.contains(chosen)) {
-                    // Produced by a task of this job that has not been dispatched yet.
-                    queuedUpstream = true;
+            if (covered) {
+                if (coveredInputs.size() < MAX_REQUIREMENTS) {
+                    coveredInputs.add(requirement);
                 }
+                continue;
+            }
+            anyMissing = true;
+            if (inTransit > 0L) {
+                // Already extracted for a dispatched pattern: on its way back.
+                inFlight = true;
+            } else if (upstreamOutputs.contains(chosen)) {
+                // Produced by a task of this job that has not been dispatched yet.
+                queuedUpstream = true;
             }
             if (requirements.size() < MAX_REQUIREMENTS) {
-                requirements.add(new DiagEntry.Missing(chosen, Math.max(0L, available), needed));
+                requirements.add(requirement);
             }
         }
+        requirements.addAll(coveredInputs);
         if (anyMissing) {
             DiagCode code = inFlight ? DiagCode.WAITING_UPSTREAM
                     : queuedUpstream ? DiagCode.UPSTREAM_PENDING
