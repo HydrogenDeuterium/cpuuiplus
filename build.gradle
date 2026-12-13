@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.deu'
-version = '0.6.1'
+version = '0.6.2'
 
 java {
     toolchain {
@@ -48,3 +48,29 @@ jar {
     ])
 }
 
+
+// Guard against the 0.6.0/0.6.1 startup crash: every class listed in
+// cpuuiplus.mixins.json must exist in the jar under the mixin package.
+tasks.register('verifyMixins') {
+    dependsOn 'jar'
+    doLast {
+        def jarFile = tasks.jar.archiveFile.get().asFile
+        def zip = new java.util.zip.ZipFile(jarFile)
+        try {
+            def entry = zip.getEntry('cpuuiplus.mixins.json')
+            if (entry == null) {
+                throw new GradleException("cpuuiplus.mixins.json missing from ${jarFile.name}")
+            }
+            def text = zip.getInputStream(entry).getText('UTF-8')
+            def cfg = new groovy.json.JsonSlurper().parseText(text)
+            def pkg = cfg.package.replace('.', '/')
+            def missing = (cfg.mixins + cfg.client).findAll { !zip.getEntry(pkg + '/' + it + '.class') }
+            if (!missing.isEmpty()) {
+                throw new GradleException("mixins.json lists classes missing from jar: " + missing)
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+tasks.named('build') { finalizedBy 'verifyMixins' }

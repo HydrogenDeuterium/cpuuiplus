@@ -93,7 +93,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.6.1.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.6.2.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
 同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 

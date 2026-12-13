@@ -1,4 +1,4 @@
-package com.deu.cpuuiplus.mixin.client;
+package com.deu.cpuuiplus.mixin;
 
 import appeng.client.gui.me.crafting.CraftConfirmTableRenderer;
 import appeng.menu.me.crafting.CraftingPlanSummaryEntry;
