@@ -4,12 +4,14 @@
   "package": "com.deu.cpuuiplus.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
-    "CraftingCPUMenuMixin"
+    "CraftingCPUMenuMixin",
+    "CraftConfirmMenuMixin"
   ],
   "client": [
     "CraftingCPUScreenMixin",
     "CraftingStatusTableRendererMixin",
-    "CraftConfirmScreenMixin"
+    "CraftConfirmScreenMixin",
+    "CraftConfirmTableRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

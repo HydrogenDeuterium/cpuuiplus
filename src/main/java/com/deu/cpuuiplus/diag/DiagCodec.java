@@ -61,6 +61,37 @@ public final class DiagCodec {
         return encoded.length() > MAX_SYNC_CHARS ? "" : encoded;
     }
 
+    /** Usage-only payload (plan preview screen): same encoding as the usage segment above. */
+    public static String encodeUsageOnly(Map<AEKey, List<Consumer>> usage) {
+        if (usage == null || usage.isEmpty()) {
+            return "";
+        }
+        byte[] data = encodeUsage(usage);
+        if (data.length == 0) {
+            return "";
+        }
+        String encoded = Base64.getEncoder().encodeToString(deflate(data));
+        return encoded.length() > MAX_SYNC_CHARS ? "" : encoded;
+    }
+
+    /** Decodes a usage-only payload; empty or broken input yields an empty map. */
+    public static Map<AEKey, List<Consumer>> decodeUsageOnly(String encoded) {
+        if (encoded == null || encoded.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            byte[] data = inflate(Base64.getDecoder().decode(encoded));
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(data));
+            try {
+                return decodeUsage(buf);
+            } finally {
+                buf.release();
+            }
+        } catch (RuntimeException | DataFormatException e) {
+            return Map.of();
+        }
+    }
+
     private static String build(List<DiagEntry> entries, Map<AEKey, List<Consumer>> usage) {
         byte[] usagePart = encodeUsage(usage);
         int entryBudget = Math.max(0, RAW_BUDGET - usagePart.length);

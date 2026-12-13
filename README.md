@@ -16,7 +16,8 @@
 | 状态 chip | 每个合成条目描述行末尾追加 `· 执行中 / · 等待派工 / · 已存入`，悬停 tooltip 同步显示 |
 | 卡住原因（服务端） | 装服务端时，chip 换成「缺料 / 上游待派工 / 等待上游 / 无供应器 / 供应器锁定 / 供应器忙碌 / 输出堵塞 / 可派工」，tooltip 列出缺料明细；服务端没装则自动退回上面的状态 chip |
 | 计划行缺料详情 | 只对「计划合成」行（`pending>0` 且 `active==0`）：chip 固定显示 `等待原料：已有/需要`（取缺得最严重的那项，不含物品名）；悬停 tooltip 按缺料严重度列出 `已有/需要 物品名`，最多 4 行、超出用 `…`，缺的红字、已够的绿字 |
-| 缺料的用途 | 计划行 tooltip 在缺料列表后面追加「用于 目标 ×数量」：从本 CPU job 的剩余任务里找出消耗该缺料的配方，按需求总量降序最多显示 3 个（同一材料被多个配方需要时，一眼看出先补哪个目标） |
+| 缺料的用途（CPU 计划行） | 计划行 tooltip 在缺料列表后面追加「用于 目标 ×数量」：从本 CPU job 的剩余任务里找出消耗该缺料的配方，按需求总量降序最多显示 3 个（同一材料被多个配方需要时，一眼看出先补哪个目标） |
+| 缺料的用途（计划预览） | 合成计划预览里 `missingAmount > 0` 的行，tooltip 追加「用于 目标 ×数量」：服务端用完整计划（`patternTimes`）找出消耗该缺料的配方，按需求总量降序最多 3 个；需要服务端装本 mod（单人默认满足） |
 | 智能排序（SMART） | 执行中 > 等待派工 > 已存入 > 空；同级按 active / pending / stored 数量降序，最后按 serial 稳定排序。整条比较链单调，不会触发 `Comparison method violates its general contract` |
 | 搜索过滤 | CPU 界面下方搜索框，按物品显示名或注册名过滤，空格分词表示 AND |
 | 拼音搜索（可选） | 装了 [Just Enough Characters](https://github.com/Towdium/JustEnoughCharacters) 时，搜索框直接支持全拼/首字母/混合输入，并沿用 JECh 的模糊音等设置；没装时退回普通包含匹配 |
@@ -39,6 +40,9 @@
 - 搜索语法与 CPU 界面一致（空格 AND、`@modid`、`Ctrl+F`、`Esc`/`Enter`）。
 - 「全部 / 只看缺料」按钮切换：只看缺料时按缺口数量从大到小排，缺什么料一目了然。
 - 右侧计数 `缺料 N · 可见/总数`：N 是本次计划里缺料的**物品种类数**（不是数量）。
+- 缺料行的 tooltip 在 AE2 原有「已有 / 合成 / 缺料」明细后追加「用于 目标 ×数量」：
+  服务端用完整计划的 `patternTimes` 找出消耗该缺料的配方，按需求总量降序最多 3 个。
+  该数据依赖服务端装本 mod（单人/集成服务器默认满足），纯客户端时只是不显示这一行。
 - 只改变显示，**不影响下单**：开始合成时服务端用的仍是完整计划。
 
 ### 配置
@@ -66,7 +70,7 @@
 
 | Mod | 关系 | 说明 |
 |---|---|---|
-| AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen`，只读增强、不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
+| AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen` / `CraftConfirmMenu` / `CraftConfirmTableRenderer`，只读增强、不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
 | ExtendedAE Plus（EAEP） | 兼容 | 智能翻倍样板是 `ScaledProcessingPattern`，其 `IInput.getMultiplier()` 已含翻倍倍率，诊断直接按该值判断需求；EAEP 对 `CraftingService.getProviders` 的解包不影响我们遍历 providers |
 | GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查 |
 | Just Enough Characters | 可选 | 拼音匹配的软依赖（反射调用 `Match.contains`），只编译期引用、不打包；未安装时退回普通包含匹配 |
@@ -99,7 +103,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 
 ## 实现要点
 
-- 四个 mixin：
+- 六个 mixin：
   - `CraftingCPUScreenMixin` 挂在 `postUpdate(CraftingStatus)` 的 HEAD/TAIL：
     HEAD 把过滤视图还原成 `fullStatus`，保证 AE2 的增量合并基于全量；
     TAIL 保存全量、构建过滤视图、再把 `status` 换成视图。
@@ -110,6 +114,9 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   - `CraftConfirmScreenMixin` 把 `drawFG` / `updateBeforeRender` 里对 `menu.getPlan()` 的调用
     `@Redirect` 成过滤后的 `CraftingPlanSummary`（按 plan 实例 + 过滤版本缓存），同时负责滚动条归零；
     `menu` 本身的计划不动，所以「开始合成」提交的仍是全量计划。
+  - `CraftConfirmMenuMixin` 在服务端 `broadcastChanges` 的 RETURN 用完整 `ICraftingPlan`
+    计算「哪些配方的输入包含缺料」，写进 `@Unique @GuiSync(20) String`（只按 plan 实例算一次）。
+  - `CraftConfirmTableRendererMixin` 在预览表 `getEntryTooltip` 的 RETURN 给缺料行追加用途行。
 - 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 deflate +
   base64；原始字节预算 48000，编码后字符上限 30000（AE2 的 `@GuiSync` 字符串上限 32767），
   超限时按条目折半截断，解码失败一律当作「没有诊断」。
@@ -141,6 +148,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。计划行的「已有」= CPU 库存 + `waitingFor`（已派工上游欠本 CPU 的产出），所以上游做得越接近完成，比例越接近 100%；真正能否派工仍只看库存。
 - 「已派工上游欠的产出」来自 `waitingFor` 的预期产出计数，跨 CPU 的上游不会计入；如果某种料的产出被同一 job 的其它任务即时消耗，比例会停在低值但不算 bug。
 - 「用于」列表只统计本 CPU job 的剩余任务、每个缺料最多 3 个目标配方、按需求总量降序；同一 key 被多个任务消耗时用饱和加法累加，溢出上限 `Long.MAX_VALUE`。未派工任务的输入在多候选（如任意木板）里可能选到不同候选，导致用途归属偏移。
+- 计划预览的「用于」来自 `ICraftingPlan.patternTimes()`：列表里的配方是计划内的配方（不是终端里所有配方），且多候选输入只归因到第一个命中缺料的候选；如果配方在计划里被替换成其它候选，归属可能偏移。该项需要服务端也装本 mod，纯客户端预览不显示。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。
 
