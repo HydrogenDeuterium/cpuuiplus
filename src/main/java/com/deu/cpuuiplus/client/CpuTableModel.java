@@ -4,6 +4,7 @@ import appeng.api.stacks.AEKey;
 import appeng.menu.me.crafting.CraftingStatus;
 import appeng.menu.me.crafting.CraftingStatusEntry;
 import com.deu.cpuuiplus.CpuUiPlus;
+import com.deu.cpuuiplus.diag.DiagEntry;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -40,6 +41,17 @@ public final class CpuTableModel {
         return Long.compare(a.getSerial(), b.getSerial());
     };
 
+    /**
+     * Dependency order: the final product first, then its ingredients, then the
+     * ingredients of those (layer 0, 1, 2, ...). Rows without a server diagnosis
+     * have no known layer and sort after every known one; the smart order breaks
+     * ties so the comparator stays total and transitive.
+     */
+    private static final Comparator<CraftingStatusEntry> LAYER_ORDER = (a, b) -> {
+        int cmp = Integer.compare(layerOf(a), layerOf(b));
+        return cmp != 0 ? cmp : SMART_ORDER.compare(a, b);
+    };
+
     private final List<CraftingStatusEntry> base = new ArrayList<>();
     private List<CraftingStatusEntry> view = List.of();
 
@@ -67,6 +79,11 @@ public final class CpuTableModel {
             return 1;
         }
         return 2;
+    }
+
+    private static int layerOf(CraftingStatusEntry entry) {
+        DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
+        return diagnosis == null ? Integer.MAX_VALUE : diagnosis.layer();
     }
 
     /**
@@ -98,7 +115,7 @@ public final class CpuTableModel {
      * to what AE2 produced.
      */
     public boolean needsTransform() {
-        return mode == SortMode.SMART || !query.isEmpty();
+        return mode != SortMode.VANILLA || !query.isEmpty();
     }
 
     /**
@@ -126,8 +143,12 @@ public final class CpuTableModel {
                 }
             }
         }
-        if (mode == SortMode.SMART) {
-            out.sort(SMART_ORDER);
+        switch (mode) {
+            case SMART -> out.sort(SMART_ORDER);
+            case LAYER -> out.sort(LAYER_ORDER);
+            default -> {
+                // VANILLA: keep AE2's order
+            }
         }
         view = List.copyOf(out);
     }

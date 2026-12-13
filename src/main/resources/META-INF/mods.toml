@@ -4,7 +4,7 @@ license="MIT"
 
 [[mods]]
 modId="cpuuiplus"
-version="0.6.4"
+version="0.7.0"
 displayName="AE2 Crafting CPU UI Plus"
 authors="deu"
 description='''
@@ -32,4 +32,3 @@ status chips, status-first sorting and a search box. No server-side changes.
     versionRange="[15.4.0,15.5.0)"
     ordering="NONE"
     side="BOTH"
-

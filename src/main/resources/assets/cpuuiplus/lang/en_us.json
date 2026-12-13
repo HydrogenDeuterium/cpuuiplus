@@ -2,6 +2,7 @@
   "cpuuiplus.search.hint": "Search items or @modid",
   "cpuuiplus.sort.label": "Sort: %s",
   "cpuuiplus.sort.smart": "Status",
+  "cpuuiplus.sort.layer": "Layer",
   "cpuuiplus.sort.vanilla": "Vanilla",
   "cpuuiplus.count": "%s/%s",
   "cpuuiplus.chip.active": "Crafting",
@@ -24,6 +25,10 @@
   "cpuuiplus.diag.waiting_inputs": "Waiting for: %s/%s",
   "cpuuiplus.diag.used_by": "Used by %s x%s",
   "cpuuiplus.plan.missing_only": "Missing",
+  "cpuuiplus.plan.missing_only_count": "Missing %s",
   "cpuuiplus.plan.all": "All",
+  "cpuuiplus.plan.sort.label": "Sort: %s",
+  "cpuuiplus.plan.sort.default": "Default",
+  "cpuuiplus.plan.sort.layer": "Layer",
   "cpuuiplus.plan.count": "Missing %s · %s/%s"
 }

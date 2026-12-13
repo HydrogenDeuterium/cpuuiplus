@@ -147,6 +147,7 @@ public final class DiagCodec {
         try {
             AEKey.writeKey(buf, entry.key());
             buf.writeByte(entry.code().ordinal());
+            buf.writeVarInt(entry.layer());
             buf.writeVarInt(entry.missing().size());
             for (DiagEntry.Missing missing : entry.missing()) {
                 AEKey.writeKey(buf, missing.key());
@@ -283,6 +284,7 @@ public final class DiagCodec {
                 for (int i = 0; i < count; i++) {
                     AEKey key = AEKey.readKey(buf);
                     DiagCode code = DiagCode.values()[buf.readByte() & 0xFF];
+                    int layer = buf.readVarInt();
                     int missingCount = buf.readVarInt();
                     if (missingCount < 0 || missingCount > 64) {
                         return Map.of();
@@ -293,7 +295,7 @@ public final class DiagCodec {
                                 buf.readVarLong(), buf.readVarLong()));
                     }
                     if (key != null) {
-                        result.put(key, new DiagEntry(key, code, List.copyOf(missing)));
+                        result.put(key, new DiagEntry(key, code, layer, List.copyOf(missing)));
                     }
                 }
                 return Map.copyOf(result);

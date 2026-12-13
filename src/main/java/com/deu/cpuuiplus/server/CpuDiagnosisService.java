@@ -20,7 +20,7 @@ import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -178,6 +178,7 @@ public final class CpuDiagnosisService {
                 }
             }
         }
+        Map<AEKey, Integer> layers = computeLayers(rawTasks);
 
         List<DiagEntry> result = new ArrayList<>(rawTasks.size());
         Set<AEKey> seen = new LinkedHashSet<>();
@@ -192,9 +193,72 @@ public final class CpuDiagnosisService {
             List<ICraftingProvider> providers = providersOf(crafting, pattern);
             result.add(diagnosePattern(pattern, primary.what(), remainingBatches(task.getValue()),
                     providers, batchDispatch(pattern, providers),
-                    inventory, waitingFor, upstreamOutputs, cantStore, finalOutput));
+                    inventory, waitingFor, upstreamOutputs, cantStore, finalOutput,
+                    layers.getOrDefault(primary.what(), 0)));
         }
         return result;
+    }
+
+    /**
+     * Builds the dependency layer of every task output: a pattern's output gets
+     * layer 0 when no other task of the job consumes it (the final product), and
+     * {@code 1 + max(consumer layer)} otherwise. Cycles (which AE2 does not allow
+     * for real, but broken NBT could produce) are cut at their first revisit and
+     * traversal is capped in depth.
+     *
+     * @return output key to layer; missing entries mean "unknown" and sort last
+     */
+    private static Map<AEKey, Integer> computeLayers(Map<?, ?> tasks) {
+        Map<AEKey, Set<AEKey>> consumers = new HashMap<>();
+        Set<AEKey> outputs = new LinkedHashSet<>();
+        for (Object patternObject : tasks.keySet()) {
+            if (!(patternObject instanceof IPatternDetails pattern)) {
+                continue;
+            }
+            GenericStack primary = pattern.getPrimaryOutput();
+            if (primary == null || primary.what() == null) {
+                continue;
+            }
+            AEKey output = primary.what();
+            outputs.add(output);
+            for (IPatternDetails.IInput input : pattern.getInputs()) {
+                GenericStack[] possible = input.getPossibleInputs();
+                if (possible == null) {
+                    continue;
+                }
+                for (GenericStack stack : possible) {
+                    if (stack != null && stack.what() != null) {
+                        consumers.computeIfAbsent(stack.what(), key -> new LinkedHashSet<>()).add(output);
+                    }
+                }
+            }
+        }
+        Map<AEKey, Integer> layers = new HashMap<>();
+        for (AEKey output : outputs) {
+            layerOf(output, consumers, layers, new LinkedHashSet<>(), 0);
+        }
+        return layers;
+    }
+
+    private static int layerOf(AEKey key, Map<AEKey, Set<AEKey>> consumers,
+                               Map<AEKey, Integer> memo, Set<AEKey> visiting, int depth) {
+        Integer cached = memo.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        if (depth > 64 || !visiting.add(key)) {
+            return 0;
+        }
+        int layer = 0;
+        Set<AEKey> next = consumers.get(key);
+        if (next != null) {
+            for (AEKey consumer : next) {
+                layer = Math.max(layer, 1 + layerOf(consumer, consumers, memo, visiting, depth + 1));
+            }
+        }
+        visiting.remove(key);
+        memo.put(key, layer);
+        return layer;
     }
 
     private static CraftingService craftingService(CraftingCPUCluster cluster) {
@@ -263,9 +327,10 @@ public final class CpuDiagnosisService {
                                              ListCraftingInventory waitingFor,
                                              Set<AEKey> upstreamOutputs,
                                              boolean cantStore,
-                                             GenericStack finalOutput) {
+                                             GenericStack finalOutput,
+                                             int layer) {
         if (cantStore && finalOutput != null && output.equals(finalOutput.what())) {
-            return new DiagEntry(output, DiagCode.OUTPUT_BLOCKED, List.of());
+            return new DiagEntry(output, DiagCode.OUTPUT_BLOCKED, layer, List.of());
         }
 
         // All requirements (missing and already covered) are sent: the tooltip lists
@@ -320,7 +385,7 @@ public final class CpuDiagnosisService {
             DiagCode code = inFlight ? DiagCode.WAITING_UPSTREAM
                     : queuedUpstream ? DiagCode.UPSTREAM_PENDING
                     : DiagCode.MISSING;
-            return new DiagEntry(output, code, requirements);
+            return new DiagEntry(output, code, layer, requirements);
         }
 
         boolean locked = false;
@@ -345,15 +410,15 @@ public final class CpuDiagnosisService {
             }
         }
         if (providers.isEmpty()) {
-            return new DiagEntry(output, DiagCode.NO_PROVIDER, List.of());
+            return new DiagEntry(output, DiagCode.NO_PROVIDER, layer, List.of());
         }
         if (locked) {
-            return new DiagEntry(output, DiagCode.LOCKED, List.of());
+            return new DiagEntry(output, DiagCode.LOCKED, layer, List.of());
         }
         if (busy) {
-            return new DiagEntry(output, DiagCode.BUSY, List.of());
+            return new DiagEntry(output, DiagCode.BUSY, layer, List.of());
         }
-        return new DiagEntry(output, DiagCode.READY, List.of());
+        return new DiagEntry(output, DiagCode.READY, layer, List.of());
     }
 
     private static long saturatingMultiply(long left, long right) {
@@ -364,4 +429,3 @@ public final class CpuDiagnosisService {
         }
     }
 }
-

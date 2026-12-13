@@ -18,10 +18,11 @@
 | 计划行缺料详情 | 只对「计划合成」行（`pending>0` 且 `active==0`）：chip 固定显示 `等待原料：已有/需要`（取缺得最严重的那项，不含物品名）；悬停 tooltip 按缺料严重度列出 `已有/需要 物品名`，最多 4 行、超出用 `…`，缺的红字、已够的绿字 |
 | 物料的用途（计划预览） | 合成计划预览里每一行 tooltip 都追加「用于 目标 ×数量」：服务端用完整计划（`patternTimes`）找出消耗该物料的配方，按需求总量降序最多 3 个；需要服务端装本 mod（单人默认满足） |
 | 智能排序（SMART） | 执行中 > 等待派工 > 其他；同级按 active / pending 数量降序，最后按 serial 稳定排序。整条比较链单调，不会触发 `Comparison method violates its general contract` |
+| 层序排序（LAYER） | 按合成依赖分层：最终产物（无人消耗）在前，然后直接原料、再下一层……同层再按 SMART 次序；只影响显示 |
 | 搜索过滤 | CPU 界面下方搜索框，按物品显示名或注册名过滤，空格分词表示 AND |
 | 拼音搜索（可选） | 装了 [Just Enough Characters](https://github.com/Towdium/JustEnoughCharacters) 时，搜索框直接支持全拼/首字母/混合输入，并沿用 JECh 的模糊音等设置；没装时退回普通包含匹配 |
 | `@modid` 语法 | `@gtceu 铂` → 只看 GTCEu 的物品再叠关键词；`@minecraft` 同理 |
-| 排序切换 | 搜索框右侧按钮在「智能 / 原版」之间切换，原版模式交给 AE2 自己排序 |
+| 排序切换 | 搜索框右侧按钮在「智能 / 层序 / 原版」之间循环切换，原版模式交给 AE2 自己排序 |
 | 计数 | 右侧显示 `可见/总数` |
 | 中英双语 | `assets/cpuuiplus/lang/en_us.json`、`zh_cn.json` |
 
@@ -38,6 +39,7 @@
 
 - 搜索语法与 CPU 界面一致（空格 AND、`@modid`、`Ctrl+F`、`Esc`/`Enter`）。
 - 「全部 / 只看缺料」按钮切换：只看缺料时按缺口数量从大到小排，缺什么料一目了然。
+- 「排序：默认 / 层序」按钮：层序把最终产物排最前，再按依赖逐层往下（同一层按缺口降序）。
 - 右侧计数 `缺料 N · 可见/总数`：N 是本次计划里缺料的**物品种类数**（不是数量）。
 - 每一行的 tooltip 在 AE2 原有「已有 / 合成 / 缺料」明细后追加「用于 目标 ×数量」：
   服务端用完整计划的 `patternTimes` 找出消耗该物料的配方，按需求总量降序最多 3 个。
@@ -93,7 +95,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.6.4.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.7.0.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
 同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 
@@ -128,6 +130,9 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - UI 用 Forge `ScreenEvent` 驱动（Init/Render/Mouse/Key/Char），`EditBox` 只作为状态对象，
   不注册成 widget，避免与 AE2 自己的控件生命周期打架。
 - 排序使用单一全序比较器（不依赖上一帧 rank，无迟滞），从根上规避 TimSort 契约问题。
+- 层序：服务端 `CpuDiagnosisService.computeLayers` 用本 job 的 `tasks` 构图（输入候选 key → 消费它的 task 输出），
+  `layer(output) = 0` 或 `1 + max(consumer layer)`，递归防环、深度上限 64，随 `DiagEntry` 用 varint 同步；
+  计划预览没有服务端层数据，改由客户端用「物料 → 消费方」表递归计算，表里没有的行按 0 处理。
 
 ## 已知限制
 
@@ -141,10 +146,11 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 计划行 chip 固定显示「等待原料：已有/需要」，取缺得最严重的一项且不含物品名；tooltip 每行 `已有/需要 物品名`，最多 4 行、超出显示 `…`，缺的红字、已够的绿字。需求条目每条最多上报 8 个输入，超出的不进 tooltip（不影响 chip 的最差项选择）。
 - 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
   `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。
+- 层序也是启发式：依赖图按本 CPU job 的 `tasks` 主产物归因；服务端没装本 mod 时 CPU 表的层序退化为原序
+  （所有行 layer 未知），计划预览的层序只依赖客户端用途表，仍可用。
 - 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
 - 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。计划行的「已有」= CPU 库存 + `waitingFor`（已派工上游欠本 CPU 的产出），所以上游做得越接近完成，比例越接近 100%；真正能否派工仍只看库存。
 - 「已派工上游欠的产出」来自 `waitingFor` 的预期产出计数，跨 CPU 的上游不会计入；如果某种料的产出被同一 job 的其它任务即时消耗，比例会停在低值但不算 bug。
 - 计划预览的「用于」来自 `ICraftingPlan.patternTimes()`；每行都要能归因，计划内「先合成、再被下游消耗」的中间产物也在归因范围内，开 `debugLogging` 后日志会打印 `plan usage: … no consumer: [...]` 便于核对漏行；列表里的配方是计划内的配方（不是终端里所有配方），多候选输入只归因到第一个在计划行中出现的候选；标签类输入（任意木板）可能归因到某个实际未使用的候选，归属仅供参考。该项需要服务端也装本 mod，纯客户端预览不显示。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。
-

@@ -14,9 +14,11 @@ import java.util.List;
  *
  * @param key     the primary output of the task
  * @param code    short reason shown as a chip
+ * @param layer   0 when the output is not consumed by any other task of the job,
+ *                otherwise 1 + the layer of the consuming task (final product first)
  * @param missing input requirements of the pattern (missing first is not implied)
  */
-public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
+public record DiagEntry(AEKey key, DiagCode code, int layer, List<Missing> missing) {
 
     /**
      * One input requirement of the pattern.

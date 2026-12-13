@@ -2,6 +2,7 @@
   "cpuuiplus.search.hint": "搜索物品或 @模组ID",
   "cpuuiplus.sort.label": "排序: %s",
   "cpuuiplus.sort.smart": "状态优先",
+  "cpuuiplus.sort.layer": "层序",
   "cpuuiplus.sort.vanilla": "原版",
   "cpuuiplus.count": "%s/%s",
   "cpuuiplus.chip.active": "执行中",
@@ -24,6 +25,10 @@
   "cpuuiplus.diag.waiting_inputs": "等待原料：%s/%s",
   "cpuuiplus.diag.used_by": "用于 %s ×%s",
   "cpuuiplus.plan.missing_only": "只看缺料",
+  "cpuuiplus.plan.missing_only_count": "缺 %s",
   "cpuuiplus.plan.all": "全部",
+  "cpuuiplus.plan.sort.label": "排序: %s",
+  "cpuuiplus.plan.sort.default": "默认",
+  "cpuuiplus.plan.sort.layer": "层序",
   "cpuuiplus.plan.count": "缺料 %s · %s/%s"
 }

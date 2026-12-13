@@ -11,6 +11,12 @@ public enum SortMode {
     SMART("cpuuiplus.sort.smart"),
 
     /**
+     * Dependency order: the final product first, then its direct inputs, then
+     * the inputs of the inputs, and so on (layer 0, 1, 2, ...).
+     */
+    LAYER("cpuuiplus.sort.layer"),
+
+    /**
      * Keep the order AE2 itself produced.
      */
     VANILLA("cpuuiplus.sort.vanilla");
@@ -26,6 +32,10 @@ public enum SortMode {
     }
 
     public SortMode next() {
-        return this == SMART ? VANILLA : SMART;
+        return switch (this) {
+            case SMART -> LAYER;
+            case LAYER -> VANILLA;
+            case VANILLA -> SMART;
+        };
     }
 }

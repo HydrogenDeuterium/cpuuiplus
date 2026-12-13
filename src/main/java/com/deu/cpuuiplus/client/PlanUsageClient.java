@@ -23,16 +23,31 @@ public final class PlanUsageClient {
         if (key == null) {
             return List.of();
         }
+        refresh();
+        return cached.getOrDefault(key, List.of());
+    }
+
+    /**
+     * @return the whole decoded payload of the current plan preview; empty when
+     * the preview is not open or the server did not send one
+     */
+    public static Map<AEKey, List<Consumer>> snapshot() {
+        refresh();
+        return cached;
+    }
+
+    private static void refresh() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.player == null
                 || !(minecraft.player.containerMenu instanceof PlanUsageAccessor accessor)) {
-            return List.of();
+            cachedRaw = "";
+            cached = Map.of();
+            return;
         }
         String raw = accessor.cpuuiplus$planUsage();
         if (!raw.equals(cachedRaw)) {
             cachedRaw = raw;
             cached = raw.isEmpty() ? Map.of() : DiagCodec.decodeUsageOnly(raw);
         }
-        return cached.getOrDefault(key, List.of());
     }
 }

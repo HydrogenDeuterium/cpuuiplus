@@ -46,7 +46,7 @@ public final class CpuUiPlus {
                     .comment("Master switch for all crafting CPU UI enhancements.")
                     .define("enabled", true);
             DEFAULT_SORT = builder
-                    .comment("Default sort mode: SMART (status first) or VANILLA.")
+                    .comment("Default sort mode: SMART (status first), LAYER (final product first) or VANILLA.")
                     .defineEnum("defaultSortMode", SortMode.SMART);
             SHOW_CHIPS = builder
                     .comment("Show the per-row status chip (crafting / waiting).")
