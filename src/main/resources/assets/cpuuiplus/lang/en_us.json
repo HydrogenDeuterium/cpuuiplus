@@ -24,6 +24,7 @@
   "cpuuiplus.diag.chip_count": "%s · %s kinds",
   "cpuuiplus.diag.chip_have_need": "%s %s/%s",
   "cpuuiplus.diag.waiting_inputs": "Waiting for: %s/%s",
+  "cpuuiplus.diag.used_by": "Used by %s x%s",
   "cpuuiplus.plan.missing_only": "Missing",
   "cpuuiplus.plan.all": "All",
   "cpuuiplus.plan.count": "Missing %s · %s/%s"

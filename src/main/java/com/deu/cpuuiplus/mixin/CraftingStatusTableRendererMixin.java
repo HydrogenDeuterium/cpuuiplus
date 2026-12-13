@@ -105,6 +105,26 @@ public abstract class CraftingStatusTableRendererMixin {
         return entry.getActiveAmount() <= 0L && entry.getPendingAmount() > 0L;
     }
 
+    /**
+     * Tooltip lines naming the tasks that need the worst missing input, so a row
+     * stuck for e.g. a shared alloy tells the player which recipe consumes it.
+     */
+    @Unique
+    private static List<Component> cpuuiplus$usageLines(DiagEntry.Missing worst) {
+        List<com.deu.cpuuiplus.diag.Consumer> consumers = CpuDiagnosisClient.consumers(worst.key());
+        if (consumers.isEmpty()) {
+            return List.of();
+        }
+        List<Component> lines = new ArrayList<>(consumers.size());
+        for (com.deu.cpuuiplus.diag.Consumer consumer : consumers) {
+            lines.add(Component.translatable("cpuuiplus.diag.used_by",
+                    consumer.target().getDisplayName(),
+                    Component.literal(String.valueOf(consumer.amount())))
+                    .withStyle(net.minecraft.ChatFormatting.GRAY));
+        }
+        return lines;
+    }
+
     @Unique
     private static List<Component> cpuuiplus$tooltip(CraftingStatusEntry entry) {
         DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
@@ -112,7 +132,9 @@ public abstract class CraftingStatusTableRendererMixin {
             // Planned rows show the requirement list: have/need per input, missing
             // first (worst coverage first), covered inputs in green.
             if (cpuuiplus$plannedOnly(entry) && diagnosis.worstMissing() != null) {
-                return diagnosis.requirementLines(4);
+                List<Component> lines = new ArrayList<>(diagnosis.requirementLines(4));
+                lines.addAll(cpuuiplus$usageLines(diagnosis.worstMissing()));
+                return lines;
             }
             List<Component> lines = new ArrayList<>(1 + diagnosis.missing().size());
             lines.add(diagnosis.tooltipLine());

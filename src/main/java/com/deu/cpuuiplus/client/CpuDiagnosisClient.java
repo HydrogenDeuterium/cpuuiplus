@@ -3,13 +3,15 @@ package com.deu.cpuuiplus.client;
 import appeng.api.stacks.AEKey;
 import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
+import com.deu.cpuuiplus.diag.Consumer;
 import com.deu.cpuuiplus.diag.CpuDiagnosisAccessor;
 import com.deu.cpuuiplus.diag.DiagCodec;
 import com.deu.cpuuiplus.diag.DiagEntry;
+import com.deu.cpuuiplus.diag.DiagPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 
-import java.util.Map;
+import java.util.List;
 
 /**
  * Client-side cache of the diagnosis payload synced by the crafting CPU menu.
@@ -20,7 +22,7 @@ import java.util.Map;
 public final class CpuDiagnosisClient {
 
     private static String cachedPayload;
-    private static Map<AEKey, DiagEntry> cached = Map.of();
+    private static DiagPayload cached = DiagPayload.EMPTY;
 
     private CpuDiagnosisClient() {
     }
@@ -34,20 +36,37 @@ public final class CpuDiagnosisClient {
         if (key == null || !CpuUiConfig.enabled()) {
             return null;
         }
-        String payload = payload();
+        return payload().entries().get(key);
+    }
+
+    /**
+     * @param key a missing input
+     * @return the tasks of this job that consume that input, largest first
+     */
+    public static List<Consumer> consumers(AEKey key) {
+        if (key == null || !CpuUiConfig.enabled()) {
+            return List.of();
+        }
+        return payload().usage().getOrDefault(key, List.of());
+    }
+
+    private static DiagPayload payload() {
+        String payload = payloadString();
         if (payload == null || payload.isEmpty()) {
-            return null;
+            cached = DiagPayload.EMPTY;
+            cachedPayload = payload;
+            return cached;
         }
         if (!payload.equals(cachedPayload)) {
             cachedPayload = payload;
             cached = DiagCodec.decode(payload);
-            CpuUiPlus.debug("diagnosis applied: {} rows (payload {} chars)",
-                    cached.size(), payload.length());
+            CpuUiPlus.debug("diagnosis applied: {} rows, {} missing keys with usage (payload {} chars)",
+                    cached.entries().size(), cached.usage().size(), payload.length());
         }
-        return cached.get(key);
+        return cached;
     }
 
-    private static String payload() {
+    private static String payloadString() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null) {
             return null;

@@ -24,6 +24,7 @@
   "cpuuiplus.diag.chip_count": "%s · %s 种",
   "cpuuiplus.diag.chip_have_need": "%s %s/%s",
   "cpuuiplus.diag.waiting_inputs": "等待原料：%s/%s",
+  "cpuuiplus.diag.used_by": "用于 %s ×%s",
   "cpuuiplus.plan.missing_only": "只看缺料",
   "cpuuiplus.plan.all": "全部",
   "cpuuiplus.plan.count": "缺料 %s · %s/%s"

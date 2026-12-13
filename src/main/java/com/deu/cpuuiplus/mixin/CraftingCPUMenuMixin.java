@@ -8,6 +8,7 @@ import com.deu.cpuuiplus.CpuUiPlus.CpuServerConfig;
 import com.deu.cpuuiplus.diag.CpuDiagnosisAccessor;
 import com.deu.cpuuiplus.diag.DiagCodec;
 import com.deu.cpuuiplus.server.CpuDiagnosisService;
+import com.deu.cpuuiplus.server.DiagnosisResult;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -69,9 +70,9 @@ public abstract class CraftingCPUMenuMixin implements CpuDiagnosisAccessor {
             }
             cpuuiplus$lastScanTick = now;
 
-            List<DiagEntry> entries = CpuDiagnosisService.diagnose(cpu);
-            String encoded = DiagCodec.encode(entries);
-            if (entries.isEmpty()) {
+            DiagnosisResult result = CpuDiagnosisService.diagnose(cpu);
+            String encoded = DiagCodec.encode(result.entries(), result.usage());
+            if (result.entries().isEmpty()) {
                 if (!cpuuiplus$emptyLogged) {
                     cpuuiplus$emptyLogged = true;
                     CpuUiPlus.debug("diagnosis empty: no running job or no pattern tasks");
@@ -80,8 +81,8 @@ public abstract class CraftingCPUMenuMixin implements CpuDiagnosisAccessor {
             }
             if (!encoded.equals(cpuuiplus$diagnosis)) {
                 cpuuiplus$diagnosis = encoded;
-                CpuUiPlus.debug("diagnosis updated: {} task rows, payload {} chars",
-                        entries.size(), encoded.length());
+                CpuUiPlus.debug("diagnosis updated: {} task rows, {} missing keys with usage, payload {} chars",
+                        result.entries().size(), result.usage().size(), encoded.length());
             }
         } catch (RuntimeException | LinkageError e) {
             if (!cpuuiplus$errorLogged) {

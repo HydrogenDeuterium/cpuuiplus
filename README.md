@@ -16,6 +16,7 @@
 | 状态 chip | 每个合成条目描述行末尾追加 `· 执行中 / · 等待派工 / · 已存入`，悬停 tooltip 同步显示 |
 | 卡住原因（服务端） | 装服务端时，chip 换成「缺料 / 上游待派工 / 等待上游 / 无供应器 / 供应器锁定 / 供应器忙碌 / 输出堵塞 / 可派工」，tooltip 列出缺料明细；服务端没装则自动退回上面的状态 chip |
 | 计划行缺料详情 | 只对「计划合成」行（`pending>0` 且 `active==0`）：chip 固定显示 `等待原料：已有/需要`（取缺得最严重的那项，不含物品名）；悬停 tooltip 按缺料严重度列出 `已有/需要 物品名`，最多 4 行、超出用 `…`，缺的红字、已够的绿字 |
+| 缺料的用途 | 计划行 tooltip 在缺料列表后面追加「用于 目标 ×数量」：从本 CPU job 的剩余任务里找出消耗该缺料的配方，按需求总量降序最多显示 3 个（同一材料被多个配方需要时，一眼看出先补哪个目标） |
 | 智能排序（SMART） | 执行中 > 等待派工 > 已存入 > 空；同级按 active / pending / stored 数量降序，最后按 serial 稳定排序。整条比较链单调，不会触发 `Comparison method violates its general contract` |
 | 搜索过滤 | CPU 界面下方搜索框，按物品显示名或注册名过滤，空格分词表示 AND |
 | 拼音搜索（可选） | 装了 [Just Enough Characters](https://github.com/Towdium/JustEnoughCharacters) 时，搜索框直接支持全拼/首字母/混合输入，并沿用 JECh 的模糊音等设置；没装时退回普通包含匹配 |
@@ -89,7 +90,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.5.4.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
+产物：`build/libs/cpuuiplus-0.5.5.jar`。构建前确保 `libs/appliedenergistics2-forge-15.4.10.jar`
 存在（AE2 作为 `compileOnly` 依赖，不打进产物）；`libs/jecharacters-1.20.1-forge-4.6.12.jar`
 同样只用于编译期，运行时通过反射软依赖，未安装 JECh 时自动失效。
 
@@ -110,8 +111,11 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
     `@Redirect` 成过滤后的 `CraftingPlanSummary`（按 plan 实例 + 过滤版本缓存），同时负责滚动条归零；
     `menu` 本身的计划不动，所以「开始合成」提交的仍是全量计划。
 - 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 deflate +
-  base64；原始字节预算 24000，编码后字符上限 30000（AE2 的 `@GuiSync` 字符串上限 32767），
+  base64；原始字节预算 48000，编码后字符上限 30000（AE2 的 `@GuiSync` 字符串上限 32767），
   超限时按条目折半截断，解码失败一律当作「没有诊断」。
+- 缺料用途：payload 末尾跟一个可选的 usage 段（每个缺料 key → 最多 3 个 `目标配方 + 需求总量`，
+  按总量降序），解码端用 `isReadable()` 兼容旧的无 usage 负载；服务端在诊断的同一遍任务遍历里
+  按「选中输入 + 需求数量」累加到各任务主产物，避免再算一次配方链。
 - 服务端只读：反射读 `CraftingCpuLogic.job`、`ExecutingCraftingJob.tasks/waitingFor`，
   不改任何合成状态；任何异常只记一次并降级为客户端 chip。
 - 翻倍供应适配：AE2 的 `IInput.getMultiplier()` 本身已经包含 EAEP 智能翻倍的倍率，不需要额外乘；
@@ -136,6 +140,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
 - 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。计划行的「已有」= CPU 库存 + `waitingFor`（已派工上游欠本 CPU 的产出），所以上游做得越接近完成，比例越接近 100%；真正能否派工仍只看库存。
 - 「已派工上游欠的产出」来自 `waitingFor` 的预期产出计数，跨 CPU 的上游不会计入；如果某种料的产出被同一 job 的其它任务即时消耗，比例会停在低值但不算 bug。
+- 「用于」列表只统计本 CPU job 的剩余任务、每个缺料最多 3 个目标配方、按需求总量降序；同一 key 被多个任务消耗时用饱和加法累加，溢出上限 `Long.MAX_VALUE`。未派工任务的输入在多候选（如任意木板）里可能选到不同候选，导致用途归属偏移。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。
 

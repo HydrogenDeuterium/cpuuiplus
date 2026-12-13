@@ -86,6 +86,16 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
         return worst;
     }
 
+    /** @return every requirement, missing inputs first (worst coverage first), then covered ones */
+    public List<Missing> sortedRequirements() {
+        List<Missing> sorted = new ArrayList<>(missing);
+        sorted.sort(Comparator
+                .comparingInt((Missing m) -> m.isMissing() ? 0 : 1)
+                .thenComparingDouble(Missing::coverage)
+                .thenComparing(Comparator.comparingLong(Missing::deficit).reversed()));
+        return sorted;
+    }
+
     /**
      * Tooltip lines for a planned row: {@code have/need name}, missing inputs first
      * (worst coverage first), then already-covered inputs; red for missing, green
@@ -95,11 +105,7 @@ public record DiagEntry(AEKey key, DiagCode code, List<Missing> missing) {
         if (missing.isEmpty()) {
             return List.of(tooltipLine());
         }
-        List<Missing> sorted = new ArrayList<>(missing);
-        sorted.sort(Comparator
-                .comparingInt((Missing m) -> m.isMissing() ? 0 : 1)
-                .thenComparingDouble(Missing::coverage)
-                .thenComparing(Comparator.comparingLong(Missing::deficit).reversed()));
+        List<Missing> sorted = sortedRequirements();
         List<Component> lines = new ArrayList<>(Math.min(sorted.size(), max) + 1);
         int shown = 0;
         for (Missing requirement : sorted) {
