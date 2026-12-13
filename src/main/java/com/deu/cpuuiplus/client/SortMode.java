@@ -6,7 +6,7 @@ package com.deu.cpuuiplus.client;
 public enum SortMode {
 
     /**
-     * Status first: items being crafted, then waiting items, then already stored ones.
+     * Status first: items being crafted, then waiting items, then everything else.
      */
     SMART("cpuuiplus.sort.smart"),
 

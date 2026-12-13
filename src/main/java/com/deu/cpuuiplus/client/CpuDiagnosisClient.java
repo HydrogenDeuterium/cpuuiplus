@@ -3,15 +3,13 @@ package com.deu.cpuuiplus.client;
 import appeng.api.stacks.AEKey;
 import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
-import com.deu.cpuuiplus.diag.Consumer;
 import com.deu.cpuuiplus.diag.CpuDiagnosisAccessor;
 import com.deu.cpuuiplus.diag.DiagCodec;
 import com.deu.cpuuiplus.diag.DiagEntry;
-import com.deu.cpuuiplus.diag.DiagPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 
-import java.util.List;
+import java.util.Map;
 
 /**
  * Client-side cache of the diagnosis payload synced by the crafting CPU menu.
@@ -22,7 +20,7 @@ import java.util.List;
 public final class CpuDiagnosisClient {
 
     private static String cachedPayload;
-    private static DiagPayload cached = DiagPayload.EMPTY;
+    private static Map<AEKey, DiagEntry> cached = Map.of();
 
     private CpuDiagnosisClient() {
     }
@@ -36,32 +34,21 @@ public final class CpuDiagnosisClient {
         if (key == null || !CpuUiConfig.enabled()) {
             return null;
         }
-        return payload().entries().get(key);
+        return payload().get(key);
     }
 
-    /**
-     * @param key a missing input
-     * @return the tasks of this job that consume that input, largest first
-     */
-    public static List<Consumer> consumers(AEKey key) {
-        if (key == null || !CpuUiConfig.enabled()) {
-            return List.of();
-        }
-        return payload().usage().getOrDefault(key, List.of());
-    }
-
-    private static DiagPayload payload() {
+    private static Map<AEKey, DiagEntry> payload() {
         String payload = payloadString();
         if (payload == null || payload.isEmpty()) {
-            cached = DiagPayload.EMPTY;
+            cached = Map.of();
             cachedPayload = payload;
             return cached;
         }
         if (!payload.equals(cachedPayload)) {
             cachedPayload = payload;
             cached = DiagCodec.decode(payload);
-            CpuUiPlus.debug("diagnosis applied: {} rows, {} missing keys with usage (payload {} chars)",
-                    cached.entries().size(), cached.usage().size(), payload.length());
+            CpuUiPlus.debug("diagnosis applied: {} rows (payload {} chars)",
+                    cached.size(), payload.length());
         }
         return cached;
     }

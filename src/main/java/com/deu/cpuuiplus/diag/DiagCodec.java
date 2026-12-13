@@ -24,8 +24,7 @@ import java.util.zip.Inflater;
  * deflated (item ids repeat a lot) and base64-encoded. An empty string means
  * "no diagnosis available".</p>
  *
- * <p>Layout: row count, rows, then (for missing materials) the consuming tasks
- * sorted by required amount.</p>
+ * <p>Layout: row count, then the rows.</p>
  */
 public final class DiagCodec {
 
@@ -45,18 +44,17 @@ public final class DiagCodec {
     private static final int MAX_USAGE_KEYS = 512;
     private static final int MAX_CONSUMERS = 8;
 
-    public static String encode(List<DiagEntry> entries, Map<AEKey, List<Consumer>> usage) {
+    public static String encode(List<DiagEntry> entries) {
         List<DiagEntry> subset = entries == null ? List.of() : new ArrayList<>(entries);
-        Map<AEKey, List<Consumer>> usageCopy = usage == null ? Map.of() : usage;
-        if (subset.isEmpty() && usageCopy.isEmpty()) {
+        if (subset.isEmpty()) {
             return "";
         }
-        String encoded = build(subset, usageCopy);
+        String encoded = build(subset);
         // Compression usually shrinks this a lot; if an exotic key set does not,
         // drop the tail of the rows instead of exceeding the sync limit.
         while (encoded.length() > MAX_SYNC_CHARS && subset.size() > 1) {
             subset = new ArrayList<>(subset.subList(0, subset.size() / 2));
-            encoded = build(subset, usageCopy);
+            encoded = build(subset);
         }
         return encoded.length() > MAX_SYNC_CHARS ? "" : encoded;
     }
@@ -92,30 +90,27 @@ public final class DiagCodec {
         }
     }
 
-    private static String build(List<DiagEntry> entries, Map<AEKey, List<Consumer>> usage) {
-        byte[] usagePart = encodeUsage(usage);
-        int entryBudget = Math.max(0, RAW_BUDGET - usagePart.length);
+    private static String build(List<DiagEntry> entries) {
         List<byte[]> parts = new ArrayList<>(Math.min(entries.size(), 128));
         int bytes = 0;
         for (DiagEntry entry : entries) {
             byte[] part = encodeEntry(entry);
-            if (bytes + part.length > entryBudget) {
+            if (bytes + part.length > RAW_BUDGET) {
                 break;
             }
             parts.add(part);
             bytes += part.length;
         }
-        if (parts.isEmpty() && usagePart.length == 0) {
+        if (parts.isEmpty()) {
             return "";
         }
-        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(bytes + usagePart.length + 8));
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(bytes + 8));
         byte[] raw;
         try {
             buf.writeVarInt(parts.size());
             for (byte[] part : parts) {
                 buf.writeBytes(part);
             }
-            buf.writeBytes(usagePart);
             raw = new byte[buf.readableBytes()];
             buf.readBytes(raw);
         } finally {
@@ -245,13 +240,13 @@ public final class DiagCodec {
     }
 
     /**
-     * Decodes a payload produced by {@link #encode(List, Map)}. Returns an empty
-     * payload for an empty or unreadable string; a broken payload must never
-     * crash the crafting screen.
+     * Decodes a payload produced by {@link #encode(List)}. Returns an empty map
+     * for an empty or unreadable string; a broken payload must never crash the
+     * crafting screen.
      */
-    public static DiagPayload decode(String encoded) {
+    public static Map<AEKey, DiagEntry> decode(String encoded) {
         if (encoded == null || encoded.isEmpty()) {
-            return DiagPayload.EMPTY;
+            return Map.of();
         }
         try {
             byte[] data = inflate(Base64.getDecoder().decode(encoded));
@@ -259,7 +254,7 @@ public final class DiagCodec {
             try {
                 int count = buf.readVarInt();
                 if (count < 0 || count > MAX_ENTRIES) {
-                    return DiagPayload.EMPTY;
+                    return Map.of();
                 }
                 Map<AEKey, DiagEntry> result = new HashMap<>(Math.max(4, count));
                 for (int i = 0; i < count; i++) {
@@ -267,7 +262,7 @@ public final class DiagCodec {
                     DiagCode code = DiagCode.values()[buf.readByte() & 0xFF];
                     int missingCount = buf.readVarInt();
                     if (missingCount < 0 || missingCount > 64) {
-                        return DiagPayload.EMPTY;
+                        return Map.of();
                     }
                     List<DiagEntry.Missing> missing = new ArrayList<>(missingCount);
                     for (int j = 0; j < missingCount; j++) {
@@ -278,13 +273,12 @@ public final class DiagCodec {
                         result.put(key, new DiagEntry(key, code, List.copyOf(missing)));
                     }
                 }
-                Map<AEKey, List<Consumer>> usage = buf.isReadable() ? decodeUsage(buf) : Map.of();
-                return new DiagPayload(Map.copyOf(result), Map.copyOf(usage));
+                return Map.copyOf(result);
             } finally {
                 buf.release();
             }
         } catch (RuntimeException | DataFormatException e) {
-            return DiagPayload.EMPTY;
+            return Map.of();
         }
     }
 

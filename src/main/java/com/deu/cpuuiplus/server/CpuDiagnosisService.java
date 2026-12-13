@@ -13,7 +13,6 @@ import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
 import com.deu.cpuuiplus.CpuUiPlus;
-import com.deu.cpuuiplus.diag.Consumer;
 import com.deu.cpuuiplus.diag.DiagCode;
 import com.deu.cpuuiplus.diag.DiagEntry;
 import com.mojang.logging.LogUtils;
@@ -21,7 +20,6 @@ import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,8 +53,6 @@ public final class CpuDiagnosisService {
     /** Upper bound of input requirements sent per row (tooltip shows the first few). */
     private static final int MAX_REQUIREMENTS = 8;
 
-    /** How many consuming tasks are kept per missing input. */
-    private static final int MAX_USAGE_PER_KEY = 3;
 
     /**
      * Interfaces used by GTL's batch dispatch: a provider of one of these types
@@ -134,11 +130,10 @@ public final class CpuDiagnosisService {
     }
 
     /**
-     * @return one entry per primary output of the running job plus the consumers
-     * of the missing materials; empty when the CPU has no job or the diagnosis
-     * is unavailable
+     * @return one entry per primary output of the running job; empty when the
+     * CPU has no job or the diagnosis is unavailable
      */
-    public static DiagnosisResult diagnose(CraftingCPUCluster cluster) {
+    public static List<DiagEntry> diagnose(CraftingCPUCluster cluster) {
         try {
             return diagnoseUnsafe(cluster);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
@@ -147,21 +142,21 @@ public final class CpuDiagnosisService {
                 LOGGER.error("[cpuuiplus] server-side diagnosis failed, " +
                         "rows fall back to the client-side status chip", e);
             }
-            return DiagnosisResult.EMPTY;
+            return List.of();
         }
     }
 
-    private static DiagnosisResult diagnoseUnsafe(CraftingCPUCluster cluster) throws ReflectiveOperationException {
+    private static List<DiagEntry> diagnoseUnsafe(CraftingCPUCluster cluster) throws ReflectiveOperationException {
         if (cluster == null || JOB_FIELD == null || TASKS_FIELD == null || WAITING_FOR_FIELD == null) {
-            return DiagnosisResult.EMPTY;
+            return List.of();
         }
         CraftingCpuLogic logic = cluster.craftingLogic;
         if (logic == null || !logic.hasJob()) {
-            return DiagnosisResult.EMPTY;
+            return List.of();
         }
         Object job = JOB_FIELD.get(logic);
         if (!(TASKS_FIELD.get(job) instanceof Map<?, ?> rawTasks) || rawTasks.isEmpty()) {
-            return DiagnosisResult.EMPTY;
+            return List.of();
         }
         ListCraftingInventory inventory = logic.getInventory();
         ListCraftingInventory waitingFor;
@@ -199,19 +194,7 @@ public final class CpuDiagnosisService {
                     providers, batchDispatch(pattern, providers),
                     inventory, waitingFor, upstreamOutputs, cantStore, finalOutput));
         }
-
-        Set<AEKey> missingKeys = new LinkedHashSet<>();
-        for (DiagEntry entry : result) {
-            for (DiagEntry.Missing missing : entry.missing()) {
-                if (missing.isMissing()) {
-                    missingKeys.add(missing.key());
-                }
-            }
-        }
-        Map<AEKey, List<Consumer>> usage = missingKeys.isEmpty()
-                ? Map.of()
-                : buildUsage(rawTasks, crafting, inventory, missingKeys);
-        return new DiagnosisResult(result, usage);
+        return result;
     }
 
     private static CraftingService craftingService(CraftingCPUCluster cluster) {
@@ -371,60 +354,6 @@ public final class CpuDiagnosisService {
             return new DiagEntry(output, DiagCode.BUSY, List.of());
         }
         return new DiagEntry(output, DiagCode.READY, List.of());
-    }
-
-    /**
-     * For every missing input, totals how much of it each task of this job still
-     * needs, and keeps the three largest consumers. This answers "what is this
-     * material missing for?" when the same key is used by several recipes.
-     */
-    private static Map<AEKey, List<Consumer>> buildUsage(Map<?, ?> rawTasks, CraftingService crafting,
-                                                         ListCraftingInventory inventory,
-                                                         Set<AEKey> missingKeys) {
-        Map<AEKey, Map<AEKey, Long>> totals = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> task : rawTasks.entrySet()) {
-            if (!(task.getKey() instanceof IPatternDetails pattern)) {
-                continue;
-            }
-            GenericStack primary = pattern.getPrimaryOutput();
-            if (primary == null || primary.what() == null) {
-                continue;
-            }
-            List<ICraftingProvider> providers = providersOf(crafting, pattern);
-            boolean batch = batchDispatch(pattern, providers);
-            long remaining = remainingBatches(task.getValue());
-            for (IPatternDetails.IInput input : pattern.getInputs()) {
-                GenericStack[] possible = input.getPossibleInputs();
-                if (possible == null || possible.length == 0) {
-                    continue;
-                }
-                long multiplier = Math.max(1L, input.getMultiplier());
-                long needed = batch ? saturatingMultiply(multiplier, remaining) : multiplier;
-                long[] availableOut = {-1L};
-                AEKey chosen = chooseInput(inventory, possible, needed, availableOut);
-                if (chosen == null || !missingKeys.contains(chosen)) {
-                    continue;
-                }
-                totals.computeIfAbsent(chosen, k -> new LinkedHashMap<>())
-                        .merge(primary.what(), needed, CpuDiagnosisService::saturatingAdd);
-            }
-        }
-        Map<AEKey, List<Consumer>> usage = new LinkedHashMap<>();
-        for (Map.Entry<AEKey, Map<AEKey, Long>> entry : totals.entrySet()) {
-            List<Consumer> consumers = new ArrayList<>(entry.getValue().size());
-            entry.getValue().forEach((target, amount) -> consumers.add(new Consumer(target, amount)));
-            consumers.sort(Comparator.comparingLong(Consumer::amount).reversed());
-            usage.put(entry.getKey(), List.copyOf(consumers.subList(0, Math.min(consumers.size(), MAX_USAGE_PER_KEY))));
-        }
-        return usage;
-    }
-
-    private static long saturatingAdd(long left, long right) {
-        try {
-            return Math.addExact(left, right);
-        } catch (ArithmeticException e) {
-            return Long.MAX_VALUE;
-        }
     }
 
     private static long saturatingMultiply(long left, long right) {

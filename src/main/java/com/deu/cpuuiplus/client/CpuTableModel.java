@@ -66,10 +66,7 @@ public final class CpuTableModel {
         if (entry.getPendingAmount() > 0) {
             return 1;
         }
-        if (entry.getStoredAmount() > 0) {
-            return 2;
-        }
-        return 3;
+        return 2;
     }
 
     /**

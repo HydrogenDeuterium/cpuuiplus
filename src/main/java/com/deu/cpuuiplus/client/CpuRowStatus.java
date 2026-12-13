@@ -11,7 +11,6 @@ public enum CpuRowStatus {
 
     ACTIVE("active", ChatFormatting.GREEN),
     WAITING("waiting", ChatFormatting.GOLD),
-    STORED("stored", ChatFormatting.GRAY),
     NONE(null, null);
 
     private final String key;
@@ -28,9 +27,6 @@ public enum CpuRowStatus {
         }
         if (entry.getPendingAmount() > 0) {
             return WAITING;
-        }
-        if (entry.getStoredAmount() > 0) {
-            return STORED;
         }
         return NONE;
     }

@@ -49,7 +49,7 @@ public final class CpuUiPlus {
                     .comment("Default sort mode: SMART (status first) or VANILLA.")
                     .defineEnum("defaultSortMode", SortMode.SMART);
             SHOW_CHIPS = builder
-                    .comment("Show the per-row status chip (crafting / waiting / stored).")
+                    .comment("Show the per-row status chip (crafting / waiting).")
                     .define("showStatusChips", true);
             SEARCH = builder
                     .comment("Enable the search box below the crafting status table.")
