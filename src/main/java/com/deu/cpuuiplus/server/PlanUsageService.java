@@ -10,16 +10,18 @@ import com.deu.cpuuiplus.diag.Consumer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Derives, for every missing material of a crafting plan, the recipes of the
- * plan that will consume it, sorted by required amount.
+ * Derives, for every material of a crafting plan, the recipes of the plan that
+ * will consume it, sorted by required amount.
  *
- * <p>The plan summary sent to the client only has the aggregated missing
- * amounts, so this runs on the server while the full {@link ICraftingPlan}
- * (with its {@code patternTimes}) is still available.</p>
+ * <p>The plan summary sent to the client only has aggregated amounts, so this
+ * runs on the server while the full {@link ICraftingPlan} (with its
+ * {@code patternTimes}) is still available.</p>
  */
 public final class PlanUsageService {
 
@@ -29,16 +31,24 @@ public final class PlanUsageService {
     }
 
     /**
-     * @return missing key -&gt; up to three consumers (recipe primary output + required amount),
+     * @return material key -&gt; up to three consumers (recipe primary output + required amount),
      *         largest requirement first
      */
     public static Map<AEKey, List<Consumer>> build(ICraftingPlan plan) {
         if (plan == null) {
             return Map.of();
         }
-        KeyCounter missing = plan.missingItems();
         Map<IPatternDetails, Long> times = plan.patternTimes();
-        if (missing == null || missing.isEmpty() || times == null || times.isEmpty()) {
+        if (times == null || times.isEmpty()) {
+            return Map.of();
+        }
+        // Only attribute to keys that actually appear as rows of the plan screen:
+        // tag inputs (any plank) must not flood the payload with unused candidates.
+        Set<AEKey> visible = new LinkedHashSet<>();
+        addKeys(visible, plan.missingItems());
+        addKeys(visible, plan.usedItems());
+        addKeys(visible, plan.emittedItems());
+        if (visible.isEmpty()) {
             return Map.of();
         }
 
@@ -67,13 +77,13 @@ public final class PlanUsageService {
                     if (possible == null || possible.what() == null || possible.what().equals(target)) {
                         continue;
                     }
-                    if (missing.get(possible.what()) <= 0) {
+                    if (!visible.contains(possible.what())) {
                         continue;
                     }
                     totals.computeIfAbsent(possible.what(), key -> new HashMap<>())
                             .merge(target, required, PlanUsageService::add);
                     // The plan does not tell which alternative was actually used;
-                    // attributing to the first missing candidate is the closest match.
+                    // attributing to the first displayed candidate is the closest match.
                     break;
                 }
             }
@@ -90,6 +100,17 @@ public final class PlanUsageService {
             result.put(byKey.getKey(), List.copyOf(consumers));
         }
         return Map.copyOf(result);
+    }
+
+    private static void addKeys(Set<AEKey> target, KeyCounter source) {
+        if (source == null) {
+            return;
+        }
+        for (AEKey key : source.keySet()) {
+            if (key != null) {
+                target.add(key);
+            }
+        }
     }
 
     private static long add(long a, long b) {

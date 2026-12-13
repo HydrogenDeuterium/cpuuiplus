@@ -16,8 +16,8 @@ import java.util.List;
 
 /**
  * Appends "used by &lt;recipe primary output&gt; x&lt;amount&gt;" lines to the
- * tooltip of missing materials in the crafting plan preview, worst consumer
- * first. The data comes from the server-side {@code CraftConfirmMenuMixin}.
+ * tooltip of every material in the crafting plan preview, worst consumer first.
+ * The data comes from the server-side {@code CraftConfirmMenuMixin}.
  */
 @Mixin(CraftConfirmTableRenderer.class)
 public abstract class CraftConfirmTableRendererMixin {
@@ -28,7 +28,7 @@ public abstract class CraftConfirmTableRendererMixin {
             cancellable = true)
     private void cpuuiplus$appendUsage(CraftingPlanSummaryEntry entry,
                                        CallbackInfoReturnable<List<Component>> cir) {
-        if (entry == null || entry.getMissingAmount() <= 0) {
+        if (entry == null) {
             return;
         }
         List<Consumer> consumers = PlanUsageClient.consumers(entry.getWhat());
