@@ -7,6 +7,7 @@ import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuServerConfig;
 import com.deu.cpuuiplus.diag.CpuDiagnosisAccessor;
 import com.deu.cpuuiplus.diag.DiagCodec;
+import com.deu.cpuuiplus.diag.DiagSnapshot;
 import com.deu.cpuuiplus.server.CpuDiagnosisService;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,10 +16,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import java.util.List;
-
-import com.deu.cpuuiplus.diag.DiagEntry;
 
 /**
  * Computes the row diagnosis on the server and publishes it through AE2's
@@ -54,10 +51,12 @@ public abstract class CraftingCPUMenuMixin implements CpuDiagnosisAccessor {
     private void cpuuiplus$updateDiagnosis(CallbackInfo ci) {
         try {
             if (cpu == null || !CpuServerConfig.serverDiagnosis()) {
+                cpuuiplus$clearDiagnosis();
                 return;
             }
             Level level = cpu.getLevel();
             if (level == null || level.isClientSide()) {
+                cpuuiplus$clearDiagnosis();
                 return;
             }
             long now = level.getGameTime();
@@ -69,26 +68,40 @@ public abstract class CraftingCPUMenuMixin implements CpuDiagnosisAccessor {
             }
             cpuuiplus$lastScanTick = now;
 
-            java.util.List<DiagEntry> entries = CpuDiagnosisService.diagnose(cpu);
-            if (entries.isEmpty()) {
+            DiagSnapshot snapshot = CpuDiagnosisService.diagnose(cpu);
+            if (snapshot.entries().isEmpty()) {
+                cpuuiplus$clearDiagnosis();
                 if (!cpuuiplus$emptyLogged) {
                     cpuuiplus$emptyLogged = true;
                     CpuUiPlus.debug("diagnosis empty: no running job or no pattern tasks");
                 }
                 return;
             }
-            String encoded = DiagCodec.encode(entries);
+            String encoded = DiagCodec.encode(snapshot);
+            if (encoded.isEmpty()) {
+                cpuuiplus$clearDiagnosis();
+                return;
+            }
             if (!encoded.equals(cpuuiplus$diagnosis)) {
                 cpuuiplus$diagnosis = encoded;
-                CpuUiPlus.debug("diagnosis updated: {} task rows, payload {} chars",
-                        entries.size(), encoded.length());
+                CpuUiPlus.debug("diagnosis updated: {} task rows, load {}/{}, ready {}, payload {} chars",
+                        snapshot.entries().size(), snapshot.load().used(), snapshot.load().budget(),
+                        snapshot.load().ready(), encoded.length());
             }
         } catch (RuntimeException | LinkageError e) {
+            cpuuiplus$clearDiagnosis();
             if (!cpuuiplus$errorLogged) {
                 cpuuiplus$errorLogged = true;
                 CpuUiPlus.LOGGER.error("[cpuuiplus] failed to compute the crafting row " +
-                        "diagnosis, rows fall back to the client-side status chip", e);
+                        "diagnosis, rows fall back to AE2's own display", e);
             }
+        }
+    }
+
+    @Unique
+    private void cpuuiplus$clearDiagnosis() {
+        if (!cpuuiplus$diagnosis.isEmpty()) {
+            cpuuiplus$diagnosis = "";
         }
     }
 

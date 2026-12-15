@@ -1,21 +1,22 @@
 # AE2 合成处理器 UI+ / cpuuiplus
 
-给 AE2 合成 CPU 状态界面加**状态标签、卡住原因、智能排序、搜索过滤**的附属模组。
+给 AE2 合成 CPU 状态界面加**阻塞提示、智能排序、搜索过滤**的附属模组。
 不改变合成逻辑，不往服务器写数据以外的内容，服务器端可选。
 
 - Minecraft 1.20.1 / Forge 47.x
 - 依赖 AE2 `15.4.x`（在 15.4.10 上开发与验证）
 
-界面增强本身是纯客户端；「卡住原因」由服务端只读计算后通过 AE2 的 `@GuiSync` 同步。
-客户端进没有装本模组的服务器时自动退回纯客户端的状态 chip。
+界面增强本身是纯客户端；「阻塞提示」由服务端只读计算后通过 AE2 的 `@GuiSync` 同步。
+客户端进没有装本模组的服务器时，不追加行内阻塞提示，行内容保持 AE2 原样（排序、搜索等本地增强仍可用）。
 
 ## 功能
 
 | 功能 | 说明 |
 |---|---|
-| 状态 chip | 每个合成条目描述行末尾追加 `· 执行中 / · 等待派工`，悬停 tooltip 同步显示 |
-| 卡住原因（服务端） | 装服务端时，chip 换成「缺料 / 上游待派工 / 等待上游 / 无供应器 / 供应器锁定 / 供应器忙碌 / 输出堵塞 / 可派工」，tooltip 列出缺料明细；服务端没装则自动退回上面的状态 chip |
-| 计划行缺料详情 | 只对「计划合成」行（`pending>0` 且 `active==0`）：chip 固定显示 `等待原料：已有/需要`（取缺得最严重的那项，不含物品名）；悬停 tooltip 按缺料严重度列出 `已有/需要 物品名`，最多 4 行、超出用 `…`，缺的红字、已够的绿字 |
+| 行级阻塞提示（服务端） | 只对「计划合成」行（`pending>0` 且 `active==0`）显示真正堵住当前行为的阻碍：`缺料 · N 种` / `无供应器` / `供应器锁定` / `供应器待推料`。正常状态（执行中、等待派工、等待上游、上游待派工、可派工）不显示 chip；服务端没装则整行不追加内容 |
+| 缺料明细 | 只对 `缺料` chip 的 tooltip：逐项列出 `物品名 需要 X · 库存 Y · 在途 Z（缺 D）`，最多 4 行、超出用 `…`；仍在途的部分标金色，真正没有在途的部分标红色，不再列出已经够用的输入 |
+| 并行满载提示（CPU 级） | 当存在排队中的就绪任务、而并行名额已用满（`usedOps` 总量 ≥ `coProcessors+1`）时，标题追加 `· 并行满载`，悬停显示排队行数。只是排队提示，不是故障 |
+| 成品存不下 | 不在行内重复：AE2 标题本身已用红字显示 `Can't store items`，本模组不再加 chip |
 | 物料的用途（计划预览） | 合成计划预览里每一行 tooltip 都追加「用于 目标 ×数量」：服务端用完整计划（`patternTimes`）找出消耗该物料的配方，按需求总量降序最多 3 个；需要服务端装本 mod（单人默认满足） |
 | 智能排序（SMART） | 执行中 > 等待派工 > 其他；同级按 active / pending 数量降序，最后按 serial 稳定排序。整条比较链单调，不会触发 `Comparison method violates its general contract` |
 | 层序排序（LAYER） | 按合成依赖分层：最终产物（无人消耗）在前，然后直接原料、再下一层……同层再按 SMART 次序；只影响显示 |
@@ -54,7 +55,7 @@
 |---|---|---|
 | `enabled` | true | 总开关（关掉后 mixin 不改动状态） |
 | `defaultSortMode` | SMART | 每次打开界面时的初始排序 |
-| `showStatusChips` | true | 是否显示状态 chip 与 tooltip 状态行 |
+| `showStatusChips` | true | 是否显示阻塞 chip、原因 tooltip 与「并行满载」标题提示 |
 | `searchEnabled` | true | 是否显示搜索框 |
 | `planSearchEnabled` | true | 是否在合成计划预览界面显示搜索框与「只看缺料」筛选 |
 | `jecharactersPinyin` | true | 装了 JECh 时是否启用拼音匹配；没有 JECh 时该项无效 |
@@ -71,7 +72,7 @@
 
 | Mod | 关系 | 说明 |
 |---|---|---|
-| AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen` / `CraftConfirmMenu` / `CraftConfirmTableRenderer`，只读增强、不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
+| AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen` / `CraftConfirmMenu` / `CraftConfirmTableRenderer` / `AEBaseScreen`（标题访问器），只读增强、不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
 | ExtendedAE Plus（EAEP） | 兼容 | 智能翻倍样板是 `ScaledProcessingPattern`，其 `IInput.getMultiplier()` 已含翻倍倍率，诊断直接按该值判断需求；EAEP 对 `CraftingService.getProviders` 的解包不影响我们遍历 providers |
 | GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查 |
 | Just Enough Characters | 可选 | 拼音匹配的软依赖（反射调用 `Match.contains`），只编译期引用、不打包；未安装时退回普通包含匹配 |
@@ -95,7 +96,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.7.0.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。
+产物：`build/libs/cpuuiplus-0.8.0.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。
 
 构建前把以下两个编译期依赖放进 `libs/`（**不入库**，已在 `.gitignore` 中忽略）：
 - `libs/appliedenergistics2-forge-15.4.10.jar`（AE2，`compileOnly`，不打进产物）
@@ -106,13 +107,16 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 
 ## 实现要点
 
-- 六个 mixin：
+- 七个 mixin（六个功能注入 + 一个访问器）：
   - `CraftingCPUScreenMixin` 挂在 `postUpdate(CraftingStatus)` 的 HEAD/TAIL：
     HEAD 把过滤视图还原成 `fullStatus`，保证 AE2 的增量合并基于全量；
-    TAIL 保存全量、构建过滤视图、再把 `status` 换成视图。
+    TAIL 保存全量、构建过滤视图、再把 `status` 换成视图。另在 `updateBeforeRender` 里
+    `@Redirect` 标题设置，在并行满载时追加 `· 并行满载`，并对 `drawFG` 的标题绘制
+    `@Inject` 处理后缀悬停提示；后缀位置按标题起始点与字体宽度计算。
+  - `AEBaseScreenAccessor` 是 `AEBaseScreen.setTextContent` 的 `@Invoker`，供标题 `@Redirect` 调用原方法。
   - `CraftingStatusTableRendererMixin` 在 `getEntryDescription` / `getEntryTooltip`
-    的 RETURN 追加 chip 与 tooltip 行（`cancellable = true`）。
-  - `CraftingCPUMenuMixin` 在服务端 `broadcastChanges` 的 HEAD 计算每行原因，写进
+    的 RETURN 仅给计划行追加阻塞 chip 与原因 tooltip（`cancellable = true`）。
+  - `CraftingCPUMenuMixin` 在服务端 `broadcastChanges` 的 HEAD 计算逐行原因与 CPU 并行负载，写进
     `@Unique @GuiSync(2) String`，借 AE2 自己的字段同步下发；按 tick 节流，只在内容变化时赋值。
   - `CraftConfirmScreenMixin` 把 `drawFG` / `updateBeforeRender` 里对 `menu.getPlan()` 的调用
     `@Redirect` 成过滤后的 `CraftingPlanSummary`（按 plan 实例 + 过滤版本缓存），同时负责滚动条归零；
@@ -120,12 +124,15 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   - `CraftConfirmMenuMixin` 在服务端 `broadcastChanges` 的 RETURN 用完整 `ICraftingPlan`
     计算「每个物料被计划里的哪些配方消耗」，写进 `@Unique @GuiSync(20) String`（只按 plan 实例算一次）。
   - `CraftConfirmTableRendererMixin` 在预览表 `getEntryTooltip` 的 RETURN 给每一行追加用途行（有消费者时）。
-- 诊断负载：`DiagCodec` 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 deflate +
-  base64；原始字节预算 48000，编码后字符上限 30000（AE2 的 `@GuiSync` 字符串上限 32767），
-  超限时按条目折半截断，解码失败一律当作「没有诊断」。
+- 诊断负载：`DiagCodec` v3 用 `FriendlyByteBuf` 序列化（`AEKey.writeKey`，键不会撞名）后 deflate +
+  base64；布局为版本号 + 行数 + 每行（编码、层、状态、缺料明细、缺失标记、真实缺失种类数）+ CPU 负载（预算/已用/就绪行数）。
+  原始字节预算 48000，编码后字符上限 30000（AE2 的 `@GuiSync` 字符串上限 32767），
+  超限时按条目折半截断，版本不符或解码失败一律当作「没有诊断」。
 - 计划预览的用途：`DiagCodec.encodeUsageOnly` 单独编码（每个物料 key → 最多 3 个 `目标配方 + 需求总量`，按总量降序），只覆盖计划行里出现过的 key（`missingItems ∪ usedItems ∪ emittedItems ∪ 所有 pattern 输出`，所以「本计划合成后再消耗」的中间产物也能归因），避免标签类输入把负载灌满；走 `CraftConfirmMenu` 自己的 `@GuiSync(20)` 字段，与 CPU 诊断负载互不复用。
-- 服务端只读：反射读 `CraftingCpuLogic.job`、`ExecutingCraftingJob.tasks/waitingFor`，
-  不改任何合成状态；任何异常只记一次并降级为客户端 chip。
+- 服务端只读：反射读 `CraftingCpuLogic.job`、`ExecutingCraftingJob.tasks/waitingFor` 与
+  `CraftingCpuLogic.usedOps`，不改任何合成状态；任何异常只记一次并当作「没有诊断」，不显示行内提示。
+- 并行负载：`usedOps` 是 AE2 正在占用的并行名额，预算 = `coProcessors + 1`；只有
+  「存在就绪排队任务且名额用满」才提示「并行满载」，避免和普通的等待原料混在一起。
 - 翻倍供应适配：AE2 的 `IInput.getMultiplier()` 本身已经包含 EAEP 智能翻倍的倍率，不需要额外乘；
   GTL 的 ME 样板缓冲仓 / ME 合成 IO 会按任务剩余批次一次抽取/推送（`TaskProgress.value`），
   诊断对这类供应器按「输入 × 剩余批次」计算需求，否则会把整批需求低估成单批而误报「可派工」。
@@ -143,16 +150,17 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 - 原版模式不重排（保留服务器下发的顺序）。
 - 拼音搜索依赖 Just Enough Characters：未安装时只有原名/id 包含匹配；JECh 大版本升级若改动
   `me.towdium.jecharacters.utils.Match` 的签名，拼音会静默失效（不会崩），需要跟着更新。
-- 只增强 `CraftingCPUScreen`；将来 AE2 若改类名/方法签名，mixin 会启动失败（`defaultRequire: 1`），需跟着更新。
-- 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工的样板会显示为「等待上游」。
-- 计划行 chip 固定显示「等待原料：已有/需要」，取缺得最严重的一项且不含物品名；tooltip 每行 `已有/需要 物品名`，最多 4 行、超出显示 `…`，缺的红字、已够的绿字。需求条目每条最多上报 8 个输入，超出的不进 tooltip（不影响 chip 的最差项选择）。
+- mixin 绑定 AE2 15.4.10 的具体类/方法签名；升级后若签名变化，`defaultRequire: 1` 会启动失败，需按「实现要点」的注入点逐个核对。
+- 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工、正在等待上游或排队等待上游派工的行不显示 chip（它们是正常进度，不是阻塞）。
+- 行级提示只覆盖当前能派工的计划行（`active==0` 且 `pending>0`）。`缺料 · N 种` 的 N 只统计真正缺的输入（无库存、无在途、同 job 也没有生产任务）；tooltip 还会列出同一行里仍有在途/上游缺口的输入（金色），最多 4 行、超出显示 `…`；每条需求最多上报 8 个输入，超出的不进 tooltip（N 仍按全部输入统计）。
 - 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
   `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。
 - 层序也是启发式：依赖图按本 CPU job 的 `tasks` 主产物归因；服务端没装本 mod 时 CPU 表的层序退化为原序
   （所有行 layer 未知），计划预览的层序只依赖客户端用途表，仍可用。
-- 「上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
-- 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。计划行的「已有」= CPU 库存 + `waitingFor`（已派工上游欠本 CPU 的产出），所以上游做得越接近完成，比例越接近 100%；真正能否派工仍只看库存。
-- 「已派工上游欠的产出」来自 `waitingFor` 的预期产出计数，跨 CPU 的上游不会计入；如果某种料的产出被同一 job 的其它任务即时消耗，比例会停在低值但不算 bug。
+- 「等待上游 / 上游待派工 / 缺料」的区分依据是本 CPU job 的 `tasks` 主产物集合：`waitingFor` 有该输入 → 等待上游；输入由同 job 的另一任务生产但尚未派工 → 上游待派工；库存与在途都没有、job 里也没有生产它的任务 → 缺料。跨 CPU 的上游不在判断范围内。
+- 诊断只读 CPU 自身的库存与供应器状态，不看机器内部缓存（GT 机器内已抽走的输入算作在途）。tooltip 把「库存」和「在途」分开显示，真正能否派工仍只看库存；「在途」是 `waitingFor` 中已派工上游欠本 CPU 的产出，跨 CPU 的上游不会计入。
+- 「并行满载」依赖反射读取 `usedOps`；字段改名或读取失败会退化为不提示（不会误报），且只反映扫描瞬间的并行占用和就绪行数。`OUTPUT_BLOCKED` 不显示行 chip，因为 AE2 标题已用红字显示 `Can't store items`。
+- 服务端/客户端 `DiagCodec` 版本不一致（例如混用不同版本的 cpuuiplus）时按「没有诊断」处理，不显示行级提示；升级时两端一起换。
 - 计划预览的「用于」来自 `ICraftingPlan.patternTimes()`；每行都要能归因，计划内「先合成、再被下游消耗」的中间产物也在归因范围内，开 `debugLogging` 后日志会打印 `plan usage: … no consumer: [...]` 便于核对漏行；列表里的配方是计划内的配方（不是终端里所有配方），多候选输入只归因到第一个在计划行中出现的候选；标签类输入（任意木板）可能归因到某个实际未使用的候选，归属仅供参考。该项需要服务端也装本 mod，纯客户端预览不显示。
 - 只在单人/装了本模组的服务器上显示原因；专用服务器未实测（构建目标仍是客户端 + 集成服务器）。
 - 与 AE2 Crafting Time（ae2ct）同装未做完整回归，两者注入点不重叠但都改这一屏，升级时需实测。

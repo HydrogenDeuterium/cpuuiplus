@@ -13,14 +13,17 @@ import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
 import com.deu.cpuuiplus.CpuUiPlus;
+import com.deu.cpuuiplus.diag.CpuLoad;
 import com.deu.cpuuiplus.diag.DiagCode;
 import com.deu.cpuuiplus.diag.DiagEntry;
+import com.deu.cpuuiplus.diag.DiagSnapshot;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -34,14 +37,23 @@ import java.util.Set;
  * be dispatched right now:</p>
  *
  * <ul>
- *     <li>{@link DiagCode#MISSING}: at least one input is not in the inventory</li>
- *     <li>{@link DiagCode#WAITING_UPSTREAM}: that input is being crafted upstream</li>
+ *     <li>{@link DiagCode#MISSING}: at least one input is not in the inventory and
+ *         is neither in transit nor produced by a task of this job</li>
+ *     <li>{@link DiagCode#WAITING_UPSTREAM}: a missing input is already in transit</li>
+ *     <li>{@link DiagCode#UPSTREAM_PENDING}: a missing input is produced by a task
+ *         of this job that has not been dispatched yet</li>
  *     <li>{@link DiagCode#NO_PROVIDER}: no pattern provider accepts the pattern</li>
- *     <li>{@link DiagCode#LOCKED}: the provider is locked</li>
- *     <li>{@link DiagCode#BUSY}: the provider is busy with another pattern</li>
+ *     <li>{@link DiagCode#LOCKED}: all usable providers are locked</li>
+ *     <li>{@link DiagCode#BUSY}: no provider accepts the pattern right now because
+ *         at least one usable provider is still busy with the previous push</li>
  *     <li>{@link DiagCode#READY}: the pattern could be dispatched</li>
  *     <li>{@link DiagCode#OUTPUT_BLOCKED}: the final output cannot be stored</li>
  * </ul>
+ *
+ * <p>Terminal missing inputs take priority over upstream/in-transit inputs, so a
+ * row with one truly missing input is never hidden behind an in-flight one.
+ * Providers are checked together: a single free provider makes the row ready;
+ * only when none is free is the row reported as locked or waiting for a push.</p>
  *
  * <p>This is a heuristic snapshot, not a change to AE2's behaviour: AE2 has no
  * dispatch queue, so for several patterns with the same output the attribution
@@ -68,6 +80,7 @@ public final class CpuDiagnosisService {
     private static final Field WAITING_FOR_FIELD = field(ExecutingCraftingJob.class, "waitingFor");
     private static final Field TASK_VALUE_FIELD = fieldByName(
             "appeng.crafting.execution.ExecutingCraftingJob$TaskProgress", "value");
+    private static final Field USED_OPS_FIELD = field(CraftingCpuLogic.class, "usedOps");
 
     private CpuDiagnosisService() {
     }
@@ -130,33 +143,33 @@ public final class CpuDiagnosisService {
     }
 
     /**
-     * @return one entry per primary output of the running job; empty when the
-     * CPU has no job or the diagnosis is unavailable
+     * @return one entry per primary output of the running job plus the CPU load;
+     * an empty snapshot when the CPU has no job or the diagnosis is unavailable
      */
-    public static List<DiagEntry> diagnose(CraftingCPUCluster cluster) {
+    public static DiagSnapshot diagnose(CraftingCPUCluster cluster) {
         try {
             return diagnoseUnsafe(cluster);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             if (!errorLogged) {
                 errorLogged = true;
                 LOGGER.error("[cpuuiplus] server-side diagnosis failed, " +
-                        "rows fall back to the client-side status chip", e);
+                        "rows fall back to AE2's own display", e);
             }
-            return List.of();
+            return DiagSnapshot.EMPTY;
         }
     }
 
-    private static List<DiagEntry> diagnoseUnsafe(CraftingCPUCluster cluster) throws ReflectiveOperationException {
+    private static DiagSnapshot diagnoseUnsafe(CraftingCPUCluster cluster) throws ReflectiveOperationException {
         if (cluster == null || JOB_FIELD == null || TASKS_FIELD == null || WAITING_FOR_FIELD == null) {
-            return List.of();
+            return DiagSnapshot.EMPTY;
         }
         CraftingCpuLogic logic = cluster.craftingLogic;
         if (logic == null || !logic.hasJob()) {
-            return List.of();
+            return DiagSnapshot.EMPTY;
         }
         Object job = JOB_FIELD.get(logic);
         if (!(TASKS_FIELD.get(job) instanceof Map<?, ?> rawTasks) || rawTasks.isEmpty()) {
-            return List.of();
+            return DiagSnapshot.EMPTY;
         }
         ListCraftingInventory inventory = logic.getInventory();
         ListCraftingInventory waitingFor;
@@ -180,7 +193,7 @@ public final class CpuDiagnosisService {
         }
         Map<AEKey, Integer> layers = computeLayers(rawTasks);
 
-        List<DiagEntry> result = new ArrayList<>(rawTasks.size());
+        Map<AEKey, DiagEntry> result = new LinkedHashMap<>();
         Set<AEKey> seen = new LinkedHashSet<>();
         for (Map.Entry<?, ?> task : rawTasks.entrySet()) {
             if (!(task.getKey() instanceof IPatternDetails pattern)) {
@@ -191,12 +204,42 @@ public final class CpuDiagnosisService {
                 continue;
             }
             List<ICraftingProvider> providers = providersOf(crafting, pattern);
-            result.add(diagnosePattern(pattern, primary.what(), remainingBatches(task.getValue()),
+            result.put(primary.what(), diagnosePattern(pattern, primary.what(), remainingBatches(task.getValue()),
                     providers, batchDispatch(pattern, providers),
                     inventory, waitingFor, upstreamOutputs, cantStore, finalOutput,
                     layers.getOrDefault(primary.what(), 0)));
         }
-        return result;
+        return new DiagSnapshot(result, loadOf(cluster, logic, result));
+    }
+
+    /**
+     * Snapshots AE2's dispatch budget without changing it. A row counts as ready
+     * exactly when {@link #diagnosePattern} returned {@link DiagCode#READY} and
+     * the row is not already active (active rows are hidden by the UI); if there
+     * are such rows and no slot is free, the CPU is parallel-saturated.
+     */
+    private static CpuLoad loadOf(CraftingCPUCluster cluster, CraftingCpuLogic logic,
+                                  Map<AEKey, DiagEntry> entries) {
+        long ready = entries.values().stream()
+                .filter(entry -> entry.code() == DiagCode.READY
+                        && logic.getWaitingFor(entry.key()) <= 0L)
+                .count();
+        long budget = Math.max(1L, (long) cluster.getCoProcessors() + 1L);
+        long used = 0L;
+        if (USED_OPS_FIELD != null) {
+            try {
+                if (USED_OPS_FIELD.get(logic) instanceof int[] ops) {
+                    for (int op : ops) {
+                        used += Math.max(0, op);
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // no load snapshot; row diagnosis still works
+            }
+        }
+        return new CpuLoad((int) Math.min(Integer.MAX_VALUE, budget),
+                (int) Math.min(Integer.MAX_VALUE, used),
+                (int) Math.min(Integer.MAX_VALUE, ready));
     }
 
     /**
@@ -333,12 +376,14 @@ public final class CpuDiagnosisService {
             return new DiagEntry(output, DiagCode.OUTPUT_BLOCKED, layer, List.of());
         }
 
-        // All requirements (missing and already covered) are sent: the tooltip lists
-        // them so the player can tell missing inputs from sufficiently stocked ones.
-        // Missing inputs are collected first so they always survive the per-row cap.
-        List<DiagEntry.Missing> requirements = new ArrayList<>(MAX_REQUIREMENTS);
-        List<DiagEntry.Missing> coveredInputs = new ArrayList<>(MAX_REQUIREMENTS);
+        // Only inputs that still have a deficit after counting in-transit
+        // production are sent; fully covered inputs are noise in the tooltip.
+        // Terminal missing inputs are collected separately so they survive the cap.
+        List<DiagEntry.Missing> terminalRequirements = new ArrayList<>(MAX_REQUIREMENTS);
+        List<DiagEntry.Missing> inFlightRequirements = new ArrayList<>(MAX_REQUIREMENTS);
         boolean anyMissing = false;
+        boolean anyTerminalMissing = false;
+        int missingKinds = 0;
         boolean inFlight = false;
         boolean queuedUpstream = false;
         for (IPatternDetails.IInput input : pattern.getInputs()) {
@@ -350,47 +395,67 @@ public final class CpuDiagnosisService {
             long needed = batchDispatch ? saturatingMultiply(multiplier, remainingBatches) : multiplier;
             long[] availableOut = {-1L};
             AEKey chosen = chooseInput(inventory, possible, needed, availableOut);
-            long available = availableOut[0];
             if (chosen == null) {
                 continue;
             }
+            long stock = Math.max(0L, availableOut[0]);
             // waitingFor holds the outputs that dispatched upstream patterns still
             // owe this CPU, i.e. the part of the input that is already being
-            // produced. Counting it into "have" makes the have/need ratio track
-            // upstream progress instead of staying at the inventory value.
+            // produced. It is kept separate from the inventory so the tooltip can
+            // show "in stock" and "in transit" without conflating them.
             long inTransit = waitingFor == null ? 0L : Math.max(0L, waitingFor.list.get(chosen));
-            long have = Math.max(0L, available) + inTransit;
-            DiagEntry.Missing requirement = new DiagEntry.Missing(chosen, have, needed);
-            boolean covered = available >= needed;
-            if (covered) {
-                if (coveredInputs.size() < MAX_REQUIREMENTS) {
-                    coveredInputs.add(requirement);
-                }
+            long have = saturatingAdd(stock, inTransit);
+            if (stock >= needed) {
                 continue;
             }
             anyMissing = true;
-            if (inTransit > 0L) {
+            boolean producedByJob = upstreamOutputs.contains(chosen);
+            boolean terminal = inTransit == 0L && !producedByJob;
+            if (terminal) {
+                anyTerminalMissing = true;
+                missingKinds++;
+            } else if (inTransit > 0L) {
                 // Already extracted for a dispatched pattern: on its way back.
                 inFlight = true;
-            } else if (upstreamOutputs.contains(chosen)) {
+            } else {
                 // Produced by a task of this job that has not been dispatched yet.
                 queuedUpstream = true;
             }
-            if (requirements.size() < MAX_REQUIREMENTS) {
-                requirements.add(requirement);
+            if (have < needed) {
+                DiagEntry.Missing requirement =
+                        new DiagEntry.Missing(chosen, stock, inTransit, needed, terminal);
+                List<DiagEntry.Missing> target = terminal ? terminalRequirements : inFlightRequirements;
+                if (target.size() < MAX_REQUIREMENTS) {
+                    target.add(requirement);
+                }
             }
         }
-        requirements.addAll(coveredInputs);
         if (anyMissing) {
-            DiagCode code = inFlight ? DiagCode.WAITING_UPSTREAM
+            List<DiagEntry.Missing> requirements = new ArrayList<>(MAX_REQUIREMENTS);
+            requirements.addAll(terminalRequirements);
+            for (DiagEntry.Missing requirement : inFlightRequirements) {
+                if (requirements.size() >= MAX_REQUIREMENTS) {
+                    break;
+                }
+                requirements.add(requirement);
+            }
+            // A terminal shortage must never be hidden behind another input that
+            // happens to be in transit or waiting for an upstream task.
+            DiagCode code = anyTerminalMissing ? DiagCode.MISSING
+                    : inFlight ? DiagCode.WAITING_UPSTREAM
                     : queuedUpstream ? DiagCode.UPSTREAM_PENDING
                     : DiagCode.MISSING;
-            return new DiagEntry(output, code, layer, requirements);
+            return new DiagEntry(output, code, layer, requirements,
+                    anyTerminalMissing ? missingKinds : 0);
         }
 
-        boolean locked = false;
-        boolean busy = false;
+        if (providers.isEmpty()) {
+            return new DiagEntry(output, DiagCode.NO_PROVIDER, layer, List.of());
+        }
+        boolean allLocked = true;
+        boolean anyBusy = false;
         for (ICraftingProvider provider : providers) {
+            boolean locked = false;
             if (provider instanceof PatternProviderLogic providerLogic) {
                 try {
                     LockCraftingMode mode = providerLogic.getCraftingLockedReason();
@@ -401,24 +466,35 @@ public final class CpuDiagnosisService {
                     // provider does not expose a lock reason; keep the rest of the check
                 }
             }
-            try {
-                if (provider.isBusy()) {
-                    busy = true;
+            if (!locked) {
+                allLocked = false;
+                try {
+                    if (!provider.isBusy()) {
+                        // One free provider is enough for AE2 to accept this pattern.
+                        return new DiagEntry(output, DiagCode.READY, layer, List.of());
+                    }
+                    anyBusy = true;
+                } catch (RuntimeException ignored) {
+                    // A provider whose busy state cannot be read is not safely free.
+                    anyBusy = true;
                 }
-            } catch (RuntimeException ignored) {
-                // ignore a single misbehaving provider
             }
         }
-        if (providers.isEmpty()) {
-            return new DiagEntry(output, DiagCode.NO_PROVIDER, layer, List.of());
-        }
-        if (locked) {
+        if (allLocked) {
             return new DiagEntry(output, DiagCode.LOCKED, layer, List.of());
         }
-        if (busy) {
+        if (anyBusy) {
             return new DiagEntry(output, DiagCode.BUSY, layer, List.of());
         }
         return new DiagEntry(output, DiagCode.READY, layer, List.of());
+    }
+
+    private static long saturatingAdd(long left, long right) {
+        try {
+            return Math.addExact(left, right);
+        } catch (ArithmeticException e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private static long saturatingMultiply(long left, long right) {

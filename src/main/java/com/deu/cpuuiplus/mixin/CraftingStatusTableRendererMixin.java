@@ -4,7 +4,7 @@ import appeng.menu.me.crafting.CraftingStatusEntry;
 import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
 import com.deu.cpuuiplus.client.CpuDiagnosisClient;
-import com.deu.cpuuiplus.client.CpuRowStatus;
+import com.deu.cpuuiplus.diag.DiagCode;
 import com.deu.cpuuiplus.diag.DiagEntry;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,12 +17,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Adds a short status chip to every crafting status row and a matching line
- * to its tooltip.
+ * Adds a short blocker chip to crafted status rows that are currently stuck,
+ * and a matching explanation to their tooltip.
  *
- * <p>When the server provided a diagnosis for the row (why the task cannot be
- * dispatched), that reason replaces the coarse client-side status chip; missing
- * inputs are listed in the tooltip.</p>
+ * <p>Only rows that are still purely planned ({@code active == 0},
+ * {@code pending > 0}) and have an actionable blocker get a chip. Normal states
+ * (executing, ready, waiting for an upstream task or for transit) are already
+ * clear from AE2's own active/scheduled lines, so they stay untouched. Without
+ * a server snapshot there is no chip at all.</p>
  *
  * <p>Both injections are {@code cancellable = true}: the callback replaces the
  * returned list via {@link CallbackInfoReturnable#setReturnValue}, which the
@@ -87,17 +89,14 @@ public abstract class CraftingStatusTableRendererMixin {
 
     @Unique
     private static Component cpuuiplus$chip(CraftingStatusEntry entry) {
-        DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
-        if (diagnosis != null) {
-            // Only rows that are still purely planned get the "have / need" hint;
-            // executing or available rows are already clear from AE2's own lines.
-            if (cpuuiplus$plannedOnly(entry)) {
-                return diagnosis.pendingChip();
-            }
-            return diagnosis.chip();
+        if (!cpuuiplus$plannedOnly(entry)) {
+            return null;
         }
-        CpuRowStatus status = CpuRowStatus.of(entry);
-        return status == CpuRowStatus.NONE ? null : status.chip();
+        DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
+        if (diagnosis == null || !diagnosis.code().isRowBlocker()) {
+            return null;
+        }
+        return diagnosis.chip();
     }
 
     @Unique
@@ -108,24 +107,21 @@ public abstract class CraftingStatusTableRendererMixin {
 
     @Unique
     private static List<Component> cpuuiplus$tooltip(CraftingStatusEntry entry) {
-        DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
-        if (diagnosis != null) {
-            // Planned rows show the requirement list: have/need per input, missing
-            // first (worst coverage first), covered inputs in green.
-            if (cpuuiplus$plannedOnly(entry) && diagnosis.worstMissing() != null) {
-                return new ArrayList<>(diagnosis.requirementLines(4));
-            }
-            List<Component> lines = new ArrayList<>(1 + diagnosis.missing().size());
-            lines.add(diagnosis.tooltipLine());
-            for (DiagEntry.Missing requirement : diagnosis.missing()) {
-                if (requirement.isMissing()) {
-                    lines.add(diagnosis.missingLine(requirement));
-                }
-            }
-            return lines;
+        if (!cpuuiplus$plannedOnly(entry)) {
+            return List.of();
         }
-        CpuRowStatus status = CpuRowStatus.of(entry);
-        return status == CpuRowStatus.NONE ? List.of() : List.of(status.tooltipLine());
+        DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
+        if (diagnosis == null || !diagnosis.code().isRowBlocker()) {
+            return List.of();
+        }
+        List<Component> lines = new ArrayList<>(5);
+        lines.add(diagnosis.tooltipLine());
+        if (diagnosis.code() == DiagCode.MISSING) {
+            lines.addAll(diagnosis.missingLines(4));
+        } else {
+            lines.add(diagnosis.hintLine());
+        }
+        return lines;
     }
 
     private void cpuuiplus$logOnce(String where, Throwable e) {

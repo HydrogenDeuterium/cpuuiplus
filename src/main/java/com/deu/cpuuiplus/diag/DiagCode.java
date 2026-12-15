@@ -33,6 +33,23 @@ public enum DiagCode {
         return "cpuuiplus.diag." + key;
     }
 
+    public String hintKey() {
+        return "cpuuiplus.diag.hint." + key;
+    }
+
+    /**
+     * Whether this reason should be shown on a row that is currently blocked.
+     *
+     * <p>Normal states ({@code READY}, waiting for an upstream task) are already
+     * visible from AE2's own active/scheduled lines, so they are intentionally not
+     * rendered as an extra chip. {@code OUTPUT_BLOCKED} is also omitted because
+     * AE2 already puts "Can't store items" in the CPU title; duplicating it would
+     * add noise without adding information.</p>
+     */
+    public boolean isRowBlocker() {
+        return this == MISSING || this == NO_PROVIDER || this == LOCKED || this == BUSY;
+    }
+
     public ChatFormatting color() {
         return color;
     }

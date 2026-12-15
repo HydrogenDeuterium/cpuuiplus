@@ -4,12 +4,12 @@ import appeng.api.stacks.AEKey;
 import com.deu.cpuuiplus.CpuUiPlus;
 import com.deu.cpuuiplus.CpuUiPlus.CpuUiConfig;
 import com.deu.cpuuiplus.diag.CpuDiagnosisAccessor;
+import com.deu.cpuuiplus.diag.CpuLoad;
 import com.deu.cpuuiplus.diag.DiagCodec;
 import com.deu.cpuuiplus.diag.DiagEntry;
+import com.deu.cpuuiplus.diag.DiagSnapshot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-
-import java.util.Map;
 
 /**
  * Client-side cache of the diagnosis payload synced by the crafting CPU menu.
@@ -20,7 +20,7 @@ import java.util.Map;
 public final class CpuDiagnosisClient {
 
     private static String cachedPayload;
-    private static Map<AEKey, DiagEntry> cached = Map.of();
+    private static DiagSnapshot cached = DiagSnapshot.EMPTY;
 
     private CpuDiagnosisClient() {
     }
@@ -37,18 +37,30 @@ public final class CpuDiagnosisClient {
         return payload().get(key);
     }
 
-    private static Map<AEKey, DiagEntry> payload() {
+    /**
+     * @return CPU-level dispatch budget from the same snapshot as the row
+     * diagnosis; {@link CpuLoad#NONE} when no snapshot is available
+     */
+    public static CpuLoad load() {
+        if (!CpuUiConfig.enabled()) {
+            return CpuLoad.NONE;
+        }
+        return payload().load();
+    }
+
+    private static DiagSnapshot payload() {
         String payload = payloadString();
         if (payload == null || payload.isEmpty()) {
-            cached = Map.of();
+            cached = DiagSnapshot.EMPTY;
             cachedPayload = payload;
             return cached;
         }
         if (!payload.equals(cachedPayload)) {
             cachedPayload = payload;
             cached = DiagCodec.decode(payload);
-            CpuUiPlus.debug("diagnosis applied: {} rows (payload {} chars)",
-                    cached.size(), payload.length());
+            CpuUiPlus.debug("diagnosis applied: {} rows, load {}/{}, ready {} (payload {} chars)",
+                    cached.entries().size(), cached.load().used(), cached.load().budget(),
+                    cached.load().ready(), payload.length());
         }
         return cached;
     }

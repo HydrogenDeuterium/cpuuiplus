@@ -26,7 +26,9 @@ import java.util.zip.Inflater;
  * deflated (item ids repeat a lot) and base64-encoded. An empty string means
  * "no diagnosis available".</p>
  *
- * <p>Layout: row count, then the rows.</p>
+ * <p>Layout: version, row count, the rows, then the CPU-level load. The version
+ * lets a mismatched client/server pair fail closed (no diagnosis) instead of
+ * misreading the payload.</p>
  */
 public final class DiagCodec {
 
@@ -45,18 +47,24 @@ public final class DiagCodec {
     private static final int MAX_ENTRIES = 4096;
     private static final int MAX_USAGE_KEYS = 4096;
     private static final int MAX_CONSUMERS = 8;
+    private static final int MAX_MISSING_KINDS = 1024;
+    private static final int VERSION = 3;
 
-    public static String encode(List<DiagEntry> entries) {
-        List<DiagEntry> subset = entries == null ? List.of() : new ArrayList<>(entries);
+    public static String encode(DiagSnapshot snapshot) {
+        if (snapshot == null) {
+            return "";
+        }
+        List<DiagEntry> subset = new ArrayList<>(snapshot.entries().values());
         if (subset.isEmpty()) {
             return "";
         }
-        String encoded = build(subset);
+        CpuLoad load = snapshot.load();
+        String encoded = build(subset, load);
         // Compression usually shrinks this a lot; if an exotic key set does not,
         // drop the tail of the rows instead of exceeding the sync limit.
         while (encoded.length() > MAX_SYNC_CHARS && subset.size() > 1) {
             subset = new ArrayList<>(subset.subList(0, subset.size() / 2));
-            encoded = build(subset);
+            encoded = build(subset, load);
         }
         return encoded.length() > MAX_SYNC_CHARS ? "" : encoded;
     }
@@ -113,9 +121,11 @@ public final class DiagCodec {
         }
     }
 
-    private static String build(List<DiagEntry> entries) {
+    private static String build(List<DiagEntry> entries, CpuLoad load) {
+        byte[] loadPart = encodeLoad(load);
         List<byte[]> parts = new ArrayList<>(Math.min(entries.size(), 128));
-        int bytes = 0;
+        // Reserve a few bytes for the version and row count varints as well.
+        int bytes = loadPart.length + 8;
         for (DiagEntry entry : entries) {
             byte[] part = encodeEntry(entry);
             if (bytes + part.length > RAW_BUDGET) {
@@ -130,10 +140,12 @@ public final class DiagCodec {
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(bytes + 8));
         byte[] raw;
         try {
+            buf.writeVarInt(VERSION);
             buf.writeVarInt(parts.size());
             for (byte[] part : parts) {
                 buf.writeBytes(part);
             }
+            buf.writeBytes(loadPart);
             raw = new byte[buf.readableBytes()];
             buf.readBytes(raw);
         } finally {
@@ -151,9 +163,26 @@ public final class DiagCodec {
             buf.writeVarInt(entry.missing().size());
             for (DiagEntry.Missing missing : entry.missing()) {
                 AEKey.writeKey(buf, missing.key());
-                buf.writeVarLong(missing.have());
+                buf.writeVarLong(missing.inventory());
+                buf.writeVarLong(missing.inTransit());
                 buf.writeVarLong(missing.need());
+                buf.writeBoolean(missing.terminal());
             }
+            buf.writeVarInt(entry.missingCount());
+            byte[] data = new byte[buf.readableBytes()];
+            buf.readBytes(data);
+            return data;
+        } finally {
+            buf.release();
+        }
+    }
+
+    private static byte[] encodeLoad(CpuLoad load) {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(8));
+        try {
+            buf.writeVarInt(load.budget());
+            buf.writeVarInt(load.used());
+            buf.writeVarInt(load.ready());
             byte[] data = new byte[buf.readableBytes()];
             buf.readBytes(data);
             return data;
@@ -264,21 +293,24 @@ public final class DiagCodec {
     }
 
     /**
-     * Decodes a payload produced by {@link #encode(List)}. Returns an empty map
-     * for an empty or unreadable string; a broken payload must never crash the
-     * crafting screen.
+     * Decodes a payload produced by {@link #encode(DiagSnapshot)}. Returns an
+     * empty snapshot for an empty, unreadable or version-mismatched string; a
+     * broken payload must never crash the crafting screen.
      */
-    public static Map<AEKey, DiagEntry> decode(String encoded) {
+    public static DiagSnapshot decode(String encoded) {
         if (encoded == null || encoded.isEmpty()) {
-            return Map.of();
+            return DiagSnapshot.EMPTY;
         }
         try {
             byte[] data = inflate(Base64.getDecoder().decode(encoded));
             FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(data));
             try {
+                if (buf.readVarInt() != VERSION) {
+                    return DiagSnapshot.EMPTY;
+                }
                 int count = buf.readVarInt();
                 if (count < 0 || count > MAX_ENTRIES) {
-                    return Map.of();
+                    return DiagSnapshot.EMPTY;
                 }
                 Map<AEKey, DiagEntry> result = new HashMap<>(Math.max(4, count));
                 for (int i = 0; i < count; i++) {
@@ -287,23 +319,33 @@ public final class DiagCodec {
                     int layer = buf.readVarInt();
                     int missingCount = buf.readVarInt();
                     if (missingCount < 0 || missingCount > 64) {
-                        return Map.of();
+                        return DiagSnapshot.EMPTY;
                     }
                     List<DiagEntry.Missing> missing = new ArrayList<>(missingCount);
                     for (int j = 0; j < missingCount; j++) {
                         missing.add(new DiagEntry.Missing(AEKey.readKey(buf),
-                                buf.readVarLong(), buf.readVarLong()));
+                                buf.readVarLong(), buf.readVarLong(), buf.readVarLong(),
+                                buf.readBoolean()));
+                    }
+                    int totalMissingKinds = buf.readVarInt();
+                    if (totalMissingKinds < 0 || totalMissingKinds > MAX_MISSING_KINDS) {
+                        return DiagSnapshot.EMPTY;
                     }
                     if (key != null) {
-                        result.put(key, new DiagEntry(key, code, layer, List.copyOf(missing)));
+                        result.put(key, new DiagEntry(key, code, layer, List.copyOf(missing),
+                                totalMissingKinds));
                     }
                 }
-                return Map.copyOf(result);
+                CpuLoad load = CpuLoad.NONE;
+                if (buf.isReadable()) {
+                    load = new CpuLoad(buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
+                }
+                return new DiagSnapshot(result, load);
             } finally {
                 buf.release();
             }
         } catch (RuntimeException | DataFormatException e) {
-            return Map.of();
+            return DiagSnapshot.EMPTY;
         }
     }
 
