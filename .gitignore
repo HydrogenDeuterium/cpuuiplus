@@ -7,3 +7,6 @@ logs/
 .idea/
 
 scratch/
+
+# 第三方编译期依赖（不随仓库分发）
+libs/*.jar
