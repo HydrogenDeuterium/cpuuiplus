@@ -141,7 +141,8 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   「存在就绪排队任务且名额用满」才提示「并行满载」，避免和普通的等待原料混在一起。
 - 翻倍供应适配：AE2 的 `IInput.getMultiplier()` 本身已经包含 EAEP 智能翻倍的倍率，不需要额外乘；
   GTL 的 ME 样板缓冲仓 / ME 合成 IO 会按任务剩余批次一次抽取/推送（`TaskProgress.value`），
-  诊断对这类供应器按「输入 × 剩余批次」计算需求，否则会把整批需求低估成单批而误报「可派工」。
+  诊断对这类供应器按「输入 × 剩余批次」计算需求，否则会把整批需求低估成单批而误报「可派工」；
+  供应器类型判断用 `ClassValue` 按类缓存，扫描路径不再重复递归反射。
 - UI 用 Forge `ScreenEvent` 驱动（Init/Render/Mouse/Key/Char），`EditBox` 只作为状态对象，
   不注册成 widget，避免与 AE2 自己的控件生命周期打架。
 - 排序使用单一全序比较器（不依赖上一帧 rank，无迟滞），从根上规避 TimSort 契约问题。
