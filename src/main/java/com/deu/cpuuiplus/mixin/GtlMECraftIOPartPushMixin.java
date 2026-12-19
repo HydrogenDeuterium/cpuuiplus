@@ -13,7 +13,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *
  * <p>GTL calls {@code pushPattern(IPatternDetails, long)} directly around AE2's
  * executeCrafting override, so AE2's own return value is not observable at the
- * CPU call site. The class is optional so the mod still loads without GTL.</p>
+ * CPU call site. The class is optional so the mod still loads without GTL, and
+ * {@code require = 0} keeps a changed GTL signature from blocking startup.</p>
  */
 @Pseudo
 @Mixin(targets = "org.gtlcore.gtlcore.common.machine.multiblock.part.ae.MEMolecularAssemblerIOPartMachine",
@@ -21,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class GtlMECraftIOPartPushMixin {
 
     @Inject(method = "pushPattern(Lappeng/api/crafting/IPatternDetails;J)Z",
-            at = @At("RETURN"), remap = false)
+            at = @At("RETURN"), require = 0, remap = false)
     private void cpuuiplus$recordPush(IPatternDetails pattern, long remaining,
                                       CallbackInfoReturnable<Boolean> cir) {
         CpuPushObserver.record(pattern, cir.getReturnValueZ());

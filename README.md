@@ -59,7 +59,6 @@
 | `searchEnabled` | true | 是否显示搜索框 |
 | `planSearchEnabled` | true | 是否在合成计划预览界面显示搜索框与「只看缺料」筛选 |
 | `jecharactersPinyin` | true | 装了 JECh 时是否启用拼音匹配；没有 JECh 时该项无效 |
-| `debugLogging` | false | 把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），排查问题时打开 |
 
 `config/cpuuiplus-common.toml`（COMMON，专用服务器也生效）
 
@@ -67,6 +66,7 @@
 |---|---|---|
 | `serverDiagnosis` | true | 是否在服务端计算每行卡住原因并同步给界面 |
 | `diagnosisIntervalTicks` | 5 | 同一 CPU 两次扫描的最小间隔（1–40 tick），调大更省性能 |
+| `debugLogging` | false | 在 `[logging]` 段；把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），客户端与专用服务器都可开关 |
 
 ## 与其他 mod 的关系
 
@@ -74,7 +74,7 @@
 |---|---|---|
 | AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen` / `CraftConfirmMenu` / `CraftConfirmTableRenderer` / `AEBaseScreen`（标题访问器）与 `PatternProviderLogic`（只观察 `pushPattern` 的返回值），不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
 | ExtendedAE Plus（EAEP） | 兼容 | 智能翻倍样板是 `ScaledProcessingPattern`，其 `IInput.getMultiplier()` 已含翻倍倍率，诊断直接按该值判断需求；EAEP 对 `CraftingService.getProviders` 的解包不影响我们遍历 providers |
-| GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查。GTL 的 ME 分子装配室 IO 部件（`IMECraftIOPart`）只收物品产物：配方产物不是物品时，AE2 实际派发会失败，观察到的失败会显示 `容器不接收` |
+| GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查。GTL 的 ME 分子装配室 IO 部件（`IMECraftIOPart`）只收物品产物：配方产物不是物品时，AE2 实际派发会失败，观察到的失败会显示 `容器不接收`；两个可选 GTL mixin 用 `require = 0`，GTL 签名变化时只降级为不提示，不阻断启动 |
 | Just Enough Characters | 可选 | 拼音匹配的软依赖（反射调用 `Match.contains`），只编译期引用、不打包；未安装时退回普通包含匹配 |
 | AE2 Crafting Time（ae2ct） | 兼容 | 它负责 ETA / `DELAYED`，我们负责逐行原因与搜索排序，互不改对方逻辑；同装时 chip 仍附加在描述行末尾 |
 | AdvancedAE | 兼容 | 装了 EAEP 时缩放样板可能是 `ScaledProcessingPatternAdv`，我们只依赖 `IPatternDetails` 接口 |
@@ -101,7 +101,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.8.6.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。
+产物：`build/libs/cpuuiplus-0.8.7.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。
 `build` 成功后还会自动执行 `installToGame`：把新 jar 复制到本机游戏实例的 `mods/`，并删除其中旧的 `cpuuiplus-*.jar`，因此构建完直接开游戏就是新版本。游戏路径写在本机 `local.properties` 的 `gameModsDir=...`（已被 `.gitignore` 忽略），也可用 `-PgameModsDir=...` 或环境变量 `CPUUIPLUS_GAME_MODS_DIR` 临时覆盖；未配置时只跳过安装并打印提示，不影响构建。
 
 构建前把以下两个编译期依赖放进 `libs/`（**不入库**，已在 `.gitignore` 中忽略）：
@@ -141,7 +141,8 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   「存在就绪排队任务且名额用满」才提示「并行满载」，避免和普通的等待原料混在一起。
 - 翻倍供应适配：AE2 的 `IInput.getMultiplier()` 本身已经包含 EAEP 智能翻倍的倍率，不需要额外乘；
   GTL 的 ME 样板缓冲仓 / ME 合成 IO 会按任务剩余批次一次抽取/推送（`TaskProgress.value`），
-  诊断对这类供应器按「输入 × 剩余批次」计算需求，否则会把整批需求低估成单批而误报「可派工」。
+  诊断对这类供应器按「输入 × 剩余批次」计算需求，否则会把整批需求低估成单批而误报「可派工」；
+  供应器类型判断用 `ClassValue` 按类缓存，扫描路径不再重复递归反射。
 - UI 用 Forge `ScreenEvent` 驱动（Init/Render/Mouse/Key/Char），`EditBox` 只作为状态对象，
   不注册成 widget，避免与 AE2 自己的控件生命周期打架。
 - 排序使用单一全序比较器（不依赖上一帧 rank，无迟滞），从根上规避 TimSort 契约问题。
@@ -158,7 +159,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   `me.towdium.jecharacters.utils.Match` 的签名，拼音会静默失效（不会崩），需要跟着更新。
 - mixin 绑定 AE2 15.4.10 的具体类/方法签名；升级后若签名变化，`defaultRequire: 1` 会启动失败，需按「实现要点」的注入点逐个核对。
 - 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工、正在等待上游或排队等待上游派工的行不显示 chip（它们是正常进度，不是阻塞）。
-- `容器不接收` 是一个合并后的阻塞原因，不在界面上细分「只收物品 / 只收流体 / 啥都不收 / 被过滤 / 容量已满」——现场看容器就能判断，再分类只会增加噪声。诊断不再复制 AE2 的容器模拟逻辑：`PatternProviderPushMixin` 与 GTL 的两个 `@Pseudo` mixin 记录 AE2 实际 `pushPattern` 调用的返回值，服务端只把最近 1 秒内真实发生过的失败当作「容器不接收」；成功会清除记录，过期的失败自动忽略。未安装 GTL、GTL 类改名或其他模组自有的供应器不会导致误报，只会漏掉那类拒绝原因（保守地不提示）。
+- `容器不接收` 是一个合并后的阻塞原因，不在界面上细分「只收物品 / 只收流体 / 啥都不收 / 被过滤 / 容量已满」——现场看容器就能判断，再分类只会增加噪声。诊断不再复制 AE2 的容器模拟逻辑：`PatternProviderPushMixin` 与 GTL 的两个 `@Pseudo` mixin 记录 AE2 实际 `pushPattern` 调用的返回值，服务端只把最近至少两个扫描周期内真实发生过的失败当作「容器不接收」（窗口随 `diagnosisIntervalTicks` 变化）；成功会清除记录，过期的失败在读取时清理。未安装 GTL、GTL 类改名或其他模组自有的供应器不会导致误报，只会漏掉那类拒绝原因（保守地不提示）。
 - 行级提示只覆盖当前能派工的计划行（`active==0` 且 `pending>0`）。`缺料 · N 种` 的 N 只统计真正缺的输入（无库存、无在途、同 job 也没有生产任务）；tooltip 还会列出同一行里仍有在途/上游缺口的输入（金色），最多 4 行、超出显示 `…`；每条需求最多上报 8 个输入，超出的不进 tooltip（N 仍按全部输入统计）。
 - 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
   `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。

@@ -78,6 +78,15 @@ public final class CpuDiagnosisService {
     private static final String GTL_ME_PATTERN_PART = "IMEPatternPartMachine";
     private static final String GTL_ME_CRAFT_IO_PART = "IMECraftIOPart";
 
+    /** Class hierarchy is immutable at runtime; compute this once per provider class. */
+    private static final ClassValue<Boolean> BATCH_PROVIDER = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return implementsNamed(type, GTL_ME_PATTERN_PART)
+                    || implementsNamed(type, GTL_ME_CRAFT_IO_PART);
+        }
+    };
+
     private static boolean errorLogged;
     private static final Field JOB_FIELD = field(CraftingCpuLogic.class, "job");
     private static final Field TASKS_FIELD = field(ExecutingCraftingJob.class, "tasks");
@@ -126,9 +135,7 @@ public final class CpuDiagnosisService {
      * (GTL ME pattern buffers / ME crafting IO parts)
      */
     private static boolean isBatchProvider(ICraftingProvider provider) {
-        Class<?> type = provider.getClass();
-        return implementsNamed(type, GTL_ME_PATTERN_PART)
-                || implementsNamed(type, GTL_ME_CRAFT_IO_PART);
+        return BATCH_PROVIDER.get(provider.getClass());
     }
 
     private static boolean implementsNamed(Class<?> type, String namePart) {
