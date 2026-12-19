@@ -17,8 +17,14 @@ public enum DiagCode {
     NO_PROVIDER("no_provider", ChatFormatting.RED),
     LOCKED("locked", ChatFormatting.RED),
     BUSY("busy", ChatFormatting.YELLOW),
-    /** Every matching provider only accepts item outputs, but this pattern outputs something else. */
-    OUTPUT_TYPE_MISMATCH("output_type_mismatch", ChatFormatting.RED),
+    /** Every matching provider's container only accepts items, but the pattern needs/produces a fluid. */
+    CONTAINER_ITEM_ONLY("container_item_only", ChatFormatting.RED),
+    /** Every matching provider's container only accepts fluids, but the pattern needs/produces an item. */
+    CONTAINER_FLUID_ONLY("container_fluid_only", ChatFormatting.RED),
+    /** Every matching provider's target container accepts neither items nor fluids (or is not connected). */
+    CONTAINER_NONE("container_none", ChatFormatting.RED),
+    /** The container rejects the pattern's inputs, but cannot be classified as item/fluid-only. */
+    CONTAINER_REJECTED("container_rejected", ChatFormatting.RED),
     OUTPUT_BLOCKED("output_blocked", ChatFormatting.RED),
     /** The missing input is produced by another task of the same job that has not been dispatched yet. */
     UPSTREAM_PENDING("upstream_pending", ChatFormatting.YELLOW);
@@ -50,7 +56,8 @@ public enum DiagCode {
      */
     public boolean isRowBlocker() {
         return this == MISSING || this == NO_PROVIDER || this == LOCKED || this == BUSY
-                || this == OUTPUT_TYPE_MISMATCH;
+                || this == CONTAINER_ITEM_ONLY || this == CONTAINER_FLUID_ONLY
+                || this == CONTAINER_NONE || this == CONTAINER_REJECTED;
     }
 
     public ChatFormatting color() {

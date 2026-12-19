@@ -48,7 +48,7 @@ public final class DiagCodec {
     private static final int MAX_USAGE_KEYS = 4096;
     private static final int MAX_CONSUMERS = 8;
     private static final int MAX_MISSING_KINDS = 1024;
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
 
     public static String encode(DiagSnapshot snapshot) {
         if (snapshot == null) {

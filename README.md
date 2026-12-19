@@ -13,7 +13,7 @@
 
 | 功能 | 说明 |
 |---|---|
-| 行级阻塞提示（服务端） | 只对「计划合成」行（`pending>0` 且 `active==0`）显示真正堵住当前行为的阻碍：`缺料 · N 种` / `无供应器` / `供应器锁定` / `供应器待推料` / `容器只收物品`。正常状态（执行中、等待派工、等待上游、上游待派工、可派工）不显示 chip；服务端没装则整行不追加内容 |
+| 行级阻塞提示（服务端） | 只对「计划合成」行（`pending>0` 且 `active==0`）显示真正堵住当前行为的阻碍：`缺料 · N 种` / `无供应器` / `供应器锁定` / `供应器待推料` / `容器只收物品` / `容器只收流体` / `容器啥都不收` / `容器不收输入`。正常状态（执行中、等待派工、等待上游、上游待派工、可派工）不显示 chip；服务端没装则整行不追加内容 |
 | 缺料明细 | 只对 `缺料` chip 的 tooltip：逐项列出 `物品名 需要 X · 库存 Y · 在途 Z（缺 D）`，最多 4 行、超出用 `…`；仍在途的部分标金色，真正没有在途的部分标红色，不再列出已经够用的输入 |
 | 并行满载提示（CPU 级） | 当存在排队中的就绪任务、而并行名额已用满（`usedOps` 总量 ≥ `coProcessors+1`）时，标题追加 `· 并行满载`，悬停显示排队行数。只是排队提示，不是故障 |
 | 成品存不下 | 不在行内重复：AE2 标题本身已用红字显示 `Can't store items`，本模组不再加 chip |
@@ -96,7 +96,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 & 'C:\Users\Deu\.gradle\wrapper\dists\gradle-8.14-bin\38aieal9i53h9rfe7vjup95b9\gradle-8.14\bin\gradle.bat' --offline -p projects/cpuuiplus build
 ```
 
-产物：`build/libs/cpuuiplus-0.8.2.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。
+产物：`build/libs/cpuuiplus-0.8.4.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。
 `build` 成功后还会自动执行 `installToGame`：把新 jar 复制到本机游戏实例的 `mods/`，并删除其中旧的 `cpuuiplus-*.jar`，因此构建完直接开游戏就是新版本。游戏路径写在本机 `local.properties` 的 `gameModsDir=...`（已被 `.gitignore` 忽略），也可用 `-PgameModsDir=...` 或环境变量 `CPUUIPLUS_GAME_MODS_DIR` 临时覆盖；未配置时只跳过安装并打印提示，不影响构建。
 
 构建前把以下两个编译期依赖放进 `libs/`（**不入库**，已在 `.gitignore` 中忽略）：
@@ -153,7 +153,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   `me.towdium.jecharacters.utils.Match` 的签名，拼音会静默失效（不会崩），需要跟着更新。
 - mixin 绑定 AE2 15.4.10 的具体类/方法签名；升级后若签名变化，`defaultRequire: 1` 会启动失败，需按「实现要点」的注入点逐个核对。
 - 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工、正在等待上游或排队等待上游派工的行不显示 chip（它们是正常进度，不是阻塞）。
-- `容器只收物品` 目前只识别 GTL 的 `IMECraftIOPart`（ME 分子装配室 IO 部件）：它的 `pushPattern` 只接受物品产物。其他模组的“只收物品”容器如果没有实现这个接口，仍可能被误判为可派工。
+- 容器类型提示按「能证明才提示」处理：AE2 样板的普通供应器用 `PatternProviderLogic` 的目标容器与 `PatternProviderTarget` 对每个输入做 `SIMULATE` 探测，结合 Forge 物品/流体/存储 capability 区分只收物品、只收流体、啥都不收；GTL `IMECraftIOPart` 按首产物是否为 `AEItemKey` 判定；分子装配器只接受 crafting pattern，非 crafting pattern 归为只收物品。AE2 接口、存储总线、机器自定义槽位等只暴露通用 `storage` capability 的目标无法证明具体收什么，统一提示 `容器不收输入`；如果容器接受该输入、只是因为数量/过滤或容量不足而拒绝，也走这个保守提示。其他模组完全不按上述接口实现的特殊容器仍可能漏报。
 - 行级提示只覆盖当前能派工的计划行（`active==0` 且 `pending>0`）。`缺料 · N 种` 的 N 只统计真正缺的输入（无库存、无在途、同 job 也没有生产任务）；tooltip 还会列出同一行里仍有在途/上游缺口的输入（金色），最多 4 行、超出显示 `…`；每条需求最多上报 8 个输入，超出的不进 tooltip（N 仍按全部输入统计）。
 - 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
   `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。
