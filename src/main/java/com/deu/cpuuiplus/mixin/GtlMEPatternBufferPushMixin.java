@@ -11,6 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Reports the result of GTL's ME pattern buffer push without changing it.
+ * {@code require = 0} degrades observation instead of blocking startup when
+ * GTL changes this signature.
  */
 @Pseudo
 @Mixin(targets = "org.gtlcore.gtlcore.common.machine.multiblock.part.ae.MEPatternBufferPartMachine",
@@ -18,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class GtlMEPatternBufferPushMixin {
 
     @Inject(method = "pushPattern(Lappeng/api/crafting/IPatternDetails;[Lappeng/api/stacks/KeyCounter;)Z",
-            at = @At("RETURN"), remap = false)
+            at = @At("RETURN"), require = 0, remap = false)
     private void cpuuiplus$recordPush(IPatternDetails pattern, KeyCounter[] inputs,
                                       CallbackInfoReturnable<Boolean> cir) {
         CpuPushObserver.record(pattern, cir.getReturnValueZ());

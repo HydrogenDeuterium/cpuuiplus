@@ -74,7 +74,7 @@
 |---|---|---|
 | AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen` / `CraftConfirmMenu` / `CraftConfirmTableRenderer` / `AEBaseScreen`（标题访问器）与 `PatternProviderLogic`（只观察 `pushPattern` 的返回值），不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
 | ExtendedAE Plus（EAEP） | 兼容 | 智能翻倍样板是 `ScaledProcessingPattern`，其 `IInput.getMultiplier()` 已含翻倍倍率，诊断直接按该值判断需求；EAEP 对 `CraftingService.getProviders` 的解包不影响我们遍历 providers |
-| GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查。GTL 的 ME 分子装配室 IO 部件（`IMECraftIOPart`）只收物品产物：配方产物不是物品时，AE2 实际派发会失败，观察到的失败会显示 `容器不接收` |
+| GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查。GTL 的 ME 分子装配室 IO 部件（`IMECraftIOPart`）只收物品产物：配方产物不是物品时，AE2 实际派发会失败，观察到的失败会显示 `容器不接收`；两个可选 GTL mixin 用 `require = 0`，GTL 签名变化时只降级为不提示，不阻断启动 |
 | Just Enough Characters | 可选 | 拼音匹配的软依赖（反射调用 `Match.contains`），只编译期引用、不打包；未安装时退回普通包含匹配 |
 | AE2 Crafting Time（ae2ct） | 兼容 | 它负责 ETA / `DELAYED`，我们负责逐行原因与搜索排序，互不改对方逻辑；同装时 chip 仍附加在描述行末尾 |
 | AdvancedAE | 兼容 | 装了 EAEP 时缩放样板可能是 `ScaledProcessingPatternAdv`，我们只依赖 `IPatternDetails` 接口 |
