@@ -3,6 +3,7 @@ package com.deu.cpuuiplus.server;
 import appeng.api.config.LockCraftingMode;
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.crafting.ICraftingProvider;
+import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.crafting.execution.CraftingCpuLogic;
@@ -46,6 +47,8 @@ import java.util.Set;
  *     <li>{@link DiagCode#LOCKED}: all usable providers are locked</li>
  *     <li>{@link DiagCode#BUSY}: no provider accepts the pattern right now because
  *         at least one usable provider is still busy with the previous push</li>
+ *     <li>{@link DiagCode#OUTPUT_TYPE_MISMATCH}: all matching providers reject
+ *         the pattern's output because it is not an item</li>
  *     <li>{@link DiagCode#READY}: the pattern could be dispatched</li>
  *     <li>{@link DiagCode#OUTPUT_BLOCKED}: the final output cannot be stored</li>
  * </ul>
@@ -73,6 +76,20 @@ public final class CpuDiagnosisService {
      */
     private static final String GTL_ME_PATTERN_PART = "IMEPatternPartMachine";
     private static final String GTL_ME_CRAFT_IO_PART = "IMECraftIOPart";
+
+    /**
+     * GTL's multiblock molecular assembler IO part only accepts crafting
+     * patterns whose first output is an item; its {@code pushPattern} returns
+     * false for a fluid (or any other non-item) output while {@code isBusy()}
+     * stays false, which makes the task wait forever without an obvious reason.
+     */
+    private static boolean providerAcceptsOutput(ICraftingProvider provider, IPatternDetails pattern) {
+        if (!implementsNamed(provider.getClass(), GTL_ME_CRAFT_IO_PART)) {
+            return true;
+        }
+        GenericStack[] outputs = pattern.getOutputs();
+        return outputs.length > 0 && outputs[0] != null && outputs[0].what() instanceof AEItemKey;
+    }
 
     private static boolean errorLogged;
     private static final Field JOB_FIELD = field(CraftingCpuLogic.class, "job");
@@ -452,9 +469,21 @@ public final class CpuDiagnosisService {
         if (providers.isEmpty()) {
             return new DiagEntry(output, DiagCode.NO_PROVIDER, layer, List.of());
         }
+        // A provider can be idle and still reject the pattern because its
+        // container cannot accept this output type. Such a provider is not
+        // "ready"; only providers that accept the output participate below.
+        List<ICraftingProvider> outputProviders = new ArrayList<>(providers.size());
+        for (ICraftingProvider provider : providers) {
+            if (providerAcceptsOutput(provider, pattern)) {
+                outputProviders.add(provider);
+            }
+        }
+        if (outputProviders.isEmpty()) {
+            return new DiagEntry(output, DiagCode.OUTPUT_TYPE_MISMATCH, layer, List.of());
+        }
         boolean allLocked = true;
         boolean anyBusy = false;
-        for (ICraftingProvider provider : providers) {
+        for (ICraftingProvider provider : outputProviders) {
             boolean locked = false;
             if (provider instanceof PatternProviderLogic providerLogic) {
                 try {

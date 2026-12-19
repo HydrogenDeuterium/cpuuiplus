@@ -13,7 +13,7 @@
 
 | 功能 | 说明 |
 |---|---|
-| 行级阻塞提示（服务端） | 只对「计划合成」行（`pending>0` 且 `active==0`）显示真正堵住当前行为的阻碍：`缺料 · N 种` / `无供应器` / `供应器锁定` / `供应器待推料`。正常状态（执行中、等待派工、等待上游、上游待派工、可派工）不显示 chip；服务端没装则整行不追加内容 |
+| 行级阻塞提示（服务端） | 只对「计划合成」行（`pending>0` 且 `active==0`）显示真正堵住当前行为的阻碍：`缺料 · N 种` / `无供应器` / `供应器锁定` / `供应器待推料` / `容器只收物品`。正常状态（执行中、等待派工、等待上游、上游待派工、可派工）不显示 chip；服务端没装则整行不追加内容 |
 | 缺料明细 | 只对 `缺料` chip 的 tooltip：逐项列出 `物品名 需要 X · 库存 Y · 在途 Z（缺 D）`，最多 4 行、超出用 `…`；仍在途的部分标金色，真正没有在途的部分标红色，不再列出已经够用的输入 |
 | 并行满载提示（CPU 级） | 当存在排队中的就绪任务、而并行名额已用满（`usedOps` 总量 ≥ `coProcessors+1`）时，标题追加 `· 并行满载`，悬停显示排队行数。只是排队提示，不是故障 |
 | 成品存不下 | 不在行内重复：AE2 标题本身已用红字显示 `Can't store items`，本模组不再加 chip |
@@ -74,7 +74,7 @@
 |---|---|---|
 | AE2 `15.4.x` | 必需 | mixin 目标为 `CraftingCPUScreen` / `CraftingStatusTableRenderer` / `CraftingCPUMenu` / `CraftConfirmScreen` / `CraftConfirmMenu` / `CraftConfirmTableRenderer` / `AEBaseScreen`（标题访问器），只读增强、不替换任何 AE2 类；`mods.toml` 锁 `[15.4.0,15.5.0)` |
 | ExtendedAE Plus（EAEP） | 兼容 | 智能翻倍样板是 `ScaledProcessingPattern`，其 `IInput.getMultiplier()` 已含翻倍倍率，诊断直接按该值判断需求；EAEP 对 `CraftingService.getProviders` 的解包不影响我们遍历 providers |
-| GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查 |
+| GTL（gtlcore） | 兼容 | ME 样板缓冲仓 / ME 合成 IO 会一次抽完整批（GTL 用 mixin 替换了 `executeCrafting`）；诊断按 `TaskProgress.value` 估算整批需求，`MEPatternBufferPartMachine` 的 `isBusy()` 也照常检查。GTL 的 ME 分子装配室 IO 部件（`IMECraftIOPart`）只收物品产物：配方产物不是物品时显示 `容器只收物品`，不会再把这种行误报为可派工 |
 | Just Enough Characters | 可选 | 拼音匹配的软依赖（反射调用 `Match.contains`），只编译期引用、不打包；未安装时退回普通包含匹配 |
 | AE2 Crafting Time（ae2ct） | 兼容 | 它负责 ETA / `DELAYED`，我们负责逐行原因与搜索排序，互不改对方逻辑；同装时 chip 仍附加在描述行末尾 |
 | AdvancedAE | 兼容 | 装了 EAEP 时缩放样板可能是 `ScaledProcessingPatternAdv`，我们只依赖 `IPatternDetails` 接口 |
@@ -153,6 +153,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
   `me.towdium.jecharacters.utils.Match` 的签名，拼音会静默失效（不会崩），需要跟着更新。
 - mixin 绑定 AE2 15.4.10 的具体类/方法签名；升级后若签名变化，`defaultRequire: 1` 会启动失败，需按「实现要点」的注入点逐个核对。
 - 服务端诊断是启发式：AE2 没有派工队列，同产物多样板时只能按第一个样板归因；已经开始加工、正在等待上游或排队等待上游派工的行不显示 chip（它们是正常进度，不是阻塞）。
+- `容器只收物品` 目前只识别 GTL 的 `IMECraftIOPart`（ME 分子装配室 IO 部件）：它的 `pushPattern` 只接受物品产物。其他模组的“只收物品”容器如果没有实现这个接口，仍可能被误判为可派工。
 - 行级提示只覆盖当前能派工的计划行（`active==0` 且 `pending>0`）。`缺料 · N 种` 的 N 只统计真正缺的输入（无库存、无在途、同 job 也没有生产任务）；tooltip 还会列出同一行里仍有在途/上游缺口的输入（金色），最多 4 行、超出显示 `…`；每条需求最多上报 8 个输入，超出的不进 tooltip（N 仍按全部输入统计）。
 - 翻倍需求同样是启发式：同一产物既有普通供应器又有 GTL 批次供应器时，按「存在批次供应器即按整批需求」估算；
   `TaskProgress.value` 走反射，字段改名会退回按单批计算（不会崩，但可能误报可派工）。

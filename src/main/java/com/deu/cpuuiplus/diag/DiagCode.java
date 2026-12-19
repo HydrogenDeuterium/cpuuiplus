@@ -17,6 +17,8 @@ public enum DiagCode {
     NO_PROVIDER("no_provider", ChatFormatting.RED),
     LOCKED("locked", ChatFormatting.RED),
     BUSY("busy", ChatFormatting.YELLOW),
+    /** Every matching provider only accepts item outputs, but this pattern outputs something else. */
+    OUTPUT_TYPE_MISMATCH("output_type_mismatch", ChatFormatting.RED),
     OUTPUT_BLOCKED("output_blocked", ChatFormatting.RED),
     /** The missing input is produced by another task of the same job that has not been dispatched yet. */
     UPSTREAM_PENDING("upstream_pending", ChatFormatting.YELLOW);
@@ -47,7 +49,8 @@ public enum DiagCode {
      * add noise without adding information.</p>
      */
     public boolean isRowBlocker() {
-        return this == MISSING || this == NO_PROVIDER || this == LOCKED || this == BUSY;
+        return this == MISSING || this == NO_PROVIDER || this == LOCKED || this == BUSY
+                || this == OUTPUT_TYPE_MISMATCH;
     }
 
     public ChatFormatting color() {
