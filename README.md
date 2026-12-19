@@ -86,6 +86,11 @@
 AE2 只验证到 15.4.10：其他 15.x 补丁若改了上述类的私有字段或方法名，诊断会降级，
 但 `defaultRequire: 1` 的 mixin 可能直接启动失败。升级 AE2 前先核对注入点签名。
 
+## 审阅约定
+
+- [审阅约定](docs/REVIEW.md)：审阅前必读的约定、已确定的设计边界与避免重复提出的清单。
+- 问题台账 `docs/ISSUES.md` 目前只保存在维护者本地（已加入 `.gitignore`），待功能稳定后再迁移到 GitHub Issues；启用 GitHub Issues 本身也列为台账中的 `pending` 项。
+
 ## 构建
 
 需要 JDK 17 与 Gradle 8.14（本机路径见 `gradle.properties` 的

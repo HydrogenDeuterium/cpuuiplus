@@ -13,3 +13,6 @@ libs/*.jar
 
 # 本机游戏实例路径（gameModsDir），不随仓库分发
 local.properties
+
+# 审阅问题台账暂存本地，不随仓库发布（见 docs/ISSUES.md 5.1）
+docs/ISSUES.md
