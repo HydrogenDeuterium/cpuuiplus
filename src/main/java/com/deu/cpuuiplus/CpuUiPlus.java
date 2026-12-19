@@ -10,8 +10,9 @@ import org.slf4j.Logger;
 import com.deu.cpuuiplus.client.SortMode;
 
 /**
- * Entry point of the mod. Everything this mod does is client-side UI work,
- * so the only thing registered here is the client config.
+ * Entry point of the mod. UI settings live in the client config; diagnosis and
+ * debug logging live in the common config so they also work on a dedicated
+ * server, where the client config is never loaded.
  */
 @Mod(CpuUiPlus.MOD_ID)
 public final class CpuUiPlus {
@@ -37,7 +38,6 @@ public final class CpuUiPlus {
         private static final ForgeConfigSpec.BooleanValue SEARCH;
         private static final ForgeConfigSpec.BooleanValue PLAN_SEARCH;
         private static final ForgeConfigSpec.BooleanValue JECH_PINYIN;
-        private static final ForgeConfigSpec.BooleanValue DEBUG_LOG;
 
         static {
             ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -62,10 +62,6 @@ public final class CpuUiPlus {
                     .comment("Use Just Enough Characters for pinyin search when it is installed. " +
                             "Pinyin is unavailable without that mod.")
                     .define("jecharactersPinyin", true);
-            DEBUG_LOG = builder
-                    .comment("Write verbose cpuuiplus diagnostics to logs/latest.log. " +
-                            "Turn on while reporting a bug.")
-                    .define("debugLogging", false);
             builder.pop();
             SPEC = builder.build();
         }
@@ -97,9 +93,6 @@ public final class CpuUiPlus {
             return JECH_PINYIN.get();
         }
 
-        public static boolean debugLogging() {
-            return DEBUG_LOG.get();
-        }
     }
 
     /**
@@ -111,6 +104,7 @@ public final class CpuUiPlus {
         public static final ForgeConfigSpec SPEC;
         private static final ForgeConfigSpec.BooleanValue SERVER_DIAGNOSIS;
         private static final ForgeConfigSpec.IntValue SCAN_INTERVAL;
+        private static final ForgeConfigSpec.BooleanValue DEBUG_LOG;
 
         static {
             ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -122,6 +116,12 @@ public final class CpuUiPlus {
             SCAN_INTERVAL = builder
                     .comment("Minimum ticks between two diagnosis scans of the same CPU.")
                     .defineInRange("diagnosisIntervalTicks", 5, 1, 40);
+            builder.pop();
+            builder.push("logging");
+            DEBUG_LOG = builder
+                    .comment("Write verbose cpuuiplus diagnostics to logs/latest.log. " +
+                            "Works on dedicated servers; turn on while reporting a bug.")
+                    .define("debugLogging", false);
             builder.pop();
             SPEC = builder.build();
         }
@@ -136,20 +136,20 @@ public final class CpuUiPlus {
         public static int scanIntervalTicks() {
             return SCAN_INTERVAL.get();
         }
+
+        public static boolean debugLogging() {
+            return DEBUG_LOG.get();
+        }
     }
 
     /**
      * Opt-in diagnostics; logging at INFO so the lines show up with the default
-     * log4j level once {@code debugLogging} is enabled in the config.
+     * log4j level once {@code debugLogging} is enabled in the common config.
+     * The common config is loaded on both sides, including a dedicated server.
      */
     public static void debug(String message, Object... args) {
-        try {
-            if (CpuUiConfig.debugLogging()) {
-                LOGGER.info("[cpuuiplus] " + message, args);
-            }
-        } catch (RuntimeException ignored) {
-            // The client config is not loaded on a dedicated server; logging a
-            // diagnostic line must never break the tick loop.
+        if (CpuServerConfig.SPEC.isLoaded() && CpuServerConfig.debugLogging()) {
+            LOGGER.info("[cpuuiplus] " + message, args);
         }
     }
 }

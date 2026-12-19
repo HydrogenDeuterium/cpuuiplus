@@ -59,7 +59,6 @@
 | `searchEnabled` | true | 是否显示搜索框 |
 | `planSearchEnabled` | true | 是否在合成计划预览界面显示搜索框与「只看缺料」筛选 |
 | `jecharactersPinyin` | true | 装了 JECh 时是否启用拼音匹配；没有 JECh 时该项无效 |
-| `debugLogging` | false | 把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），排查问题时打开 |
 
 `config/cpuuiplus-common.toml`（COMMON，专用服务器也生效）
 
@@ -67,6 +66,7 @@
 |---|---|---|
 | `serverDiagnosis` | true | 是否在服务端计算每行卡住原因并同步给界面 |
 | `diagnosisIntervalTicks` | 5 | 同一 CPU 两次扫描的最小间隔（1–40 tick），调大更省性能 |
+| `debugLogging` | false | 在 `[logging]` 段；把诊断写入 `latest.log`（`[cpuuiplus]` 前缀），客户端与专用服务器都可开关 |
 
 ## 与其他 mod 的关系
 
