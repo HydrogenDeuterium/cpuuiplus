@@ -20,11 +20,11 @@ import java.util.List;
  * Adds a short blocker chip to crafted status rows that are currently stuck,
  * and a matching explanation to their tooltip.
  *
- * <p>Only rows that are still purely planned ({@code active == 0},
- * {@code pending > 0}) and have an actionable blocker get a chip. Normal states
- * (executing, ready, waiting for an upstream task or for transit) are already
- * clear from AE2's own active/scheduled lines, so they stay untouched. Without
- * a server snapshot there is no chip at all.</p>
+ * <p>Every purely planned row ({@code active == 0}, {@code pending > 0}) gets
+ * one chip describing its current state: a blocker, a ready row, or a row
+ * waiting for an upstream task. Executing rows already show AE2's "Crafting"
+ * line and are left untouched. Without a server snapshot there is no chip at
+ * all.</p>
  *
  * <p>Both injections are {@code cancellable = true}: the callback replaces the
  * returned list via {@link CallbackInfoReturnable#setReturnValue}, which the
@@ -93,7 +93,7 @@ public abstract class CraftingStatusTableRendererMixin {
             return null;
         }
         DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
-        if (diagnosis == null || !diagnosis.code().isRowBlocker()) {
+        if (diagnosis == null || !diagnosis.code().isRowStatus()) {
             return null;
         }
         return diagnosis.chip();
@@ -111,7 +111,7 @@ public abstract class CraftingStatusTableRendererMixin {
             return List.of();
         }
         DiagEntry diagnosis = CpuDiagnosisClient.get(entry.getWhat());
-        if (diagnosis == null || !diagnosis.code().isRowBlocker()) {
+        if (diagnosis == null || !diagnosis.code().isRowStatus()) {
             return List.of();
         }
         List<Component> lines = new ArrayList<>(5);

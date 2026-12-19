@@ -50,6 +50,19 @@ public enum DiagCode {
         return this == MISSING || this == NO_PROVIDER || this == LOCKED || this == BUSY;
     }
 
+    /**
+     * Whether this reason should be shown on a planned row at all.
+     *
+     * <p>Planned rows always show a status, including normal progress states
+     * such as ready / waiting for an upstream task, so a large task chain never
+     * turns into an unexplained list of rows. Executing rows are represented by
+     * AE2's own "Crafting" line, and {@code OUTPUT_BLOCKED} is represented by
+     * "Can't store items" in the CPU title.</p>
+     */
+    public boolean isRowStatus() {
+        return this != UNKNOWN && this != OUTPUT_BLOCKED;
+    }
+
     public ChatFormatting color() {
         return color;
     }
