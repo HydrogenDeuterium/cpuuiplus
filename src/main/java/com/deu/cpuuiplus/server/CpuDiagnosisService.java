@@ -6,13 +6,11 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.implementations.blockentities.ICraftingMachine;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.security.IActionSource;
-import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
 import appeng.blockentity.crafting.MolecularAssemblerBlockEntity;
-import appeng.capabilities.Capabilities;
 import appeng.crafting.execution.CraftingCpuLogic;
 import appeng.crafting.execution.ExecutingCraftingJob;
 import appeng.crafting.inv.ListCraftingInventory;
@@ -32,7 +30,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
@@ -63,12 +60,9 @@ import java.util.Set;
  *     <li>{@link DiagCode#LOCKED}: all usable providers are locked</li>
  *     <li>{@link DiagCode#BUSY}: no provider accepts the pattern right now because
  *         at least one usable provider is still busy with the previous push</li>
- *     <li>{@link DiagCode#CONTAINER_ITEM_ONLY}, {@link DiagCode#CONTAINER_FLUID_ONLY},
- *         {@link DiagCode#CONTAINER_NONE}: all matching providers' target
- *         containers reject the pattern by accepted key type</li>
- *     <li>{@link DiagCode#CONTAINER_REJECTED}: a provider's target container
- *         rejects the pattern's inputs, but the rejection cannot be classified
- *         as item/fluid-only</li>
+ *     <li>{@link DiagCode#CONTAINER_REJECTED}: all matching providers' target
+ *         containers refuse the pattern (wrong key type, filter, full, or no
+ *         target container)</li>
  *     <li>{@link DiagCode#READY}: the pattern could be dispatched</li>
  *     <li>{@link DiagCode#OUTPUT_BLOCKED}: the final output cannot be stored</li>
  * </ul>
@@ -97,50 +91,28 @@ public final class CpuDiagnosisService {
     private static final String GTL_ME_PATTERN_PART = "IMEPatternPartMachine";
     private static final String GTL_ME_CRAFT_IO_PART = "IMECraftIOPart";
 
+    private record InputProbe(AEKey key) {
+    }
+
     /**
-     * How a provider's target container reacts to one pattern.
-     *
-     * <p>The categories deliberately describe the container, not one particular
-     * mod: an item-only molecular assembler / GTL ME crafting IO part, a
-     * fluid-only hatch, and a target with no usable storage all stall the same
-     * way ({@code pushPattern} returns false while {@code isBusy()} stays
-     * false).</p>
+     * Whether the provider's target can take this pattern. Unknown or
+     * unreadable state returns true so the service never invents a blocker.
      */
-    private enum ProviderAcceptance {
-        ACCEPT,
-        ITEM_ONLY,
-        FLUID_ONLY,
-        NOTHING,
-        REJECTED
-    }
-
-    private enum InputKind {
-        ITEM,
-        FLUID,
-        OTHER
-    }
-
-    private record InputProbe(AEKey key, InputKind kind) {
-    }
-
-    private static ProviderAcceptance providerAcceptance(ICraftingProvider provider, IPatternDetails pattern) {
+    private static boolean providerAccepts(ICraftingProvider provider, IPatternDetails pattern) {
         if (implementsNamed(provider.getClass(), GTL_ME_CRAFT_IO_PART)) {
             // GTL's molecular assembler IO part only stores the first output;
             // it returns false for a fluid (or any other non-item) output.
             GenericStack[] outputs = pattern.getOutputs();
-            return outputs.length > 0 && outputs[0] != null && outputs[0].what() instanceof AEItemKey
-                    ? ProviderAcceptance.ACCEPT : ProviderAcceptance.ITEM_ONLY;
+            return outputs.length > 0 && outputs[0] != null && outputs[0].what() instanceof AEItemKey;
         }
         if (provider instanceof PatternProviderLogic logic) {
             try {
-                return patternProviderAcceptance(logic, pattern);
+                return patternProviderAccepts(logic, pattern);
             } catch (RuntimeException ignored) {
-                // A container whose state cannot be read must not be reported as
-                // a proven mismatch; keep AE2's own display authoritative.
-                return ProviderAcceptance.ACCEPT;
+                return true;
             }
         }
-        return ProviderAcceptance.ACCEPT;
+        return true;
     }
 
     /**
@@ -148,36 +120,33 @@ public final class CpuDiagnosisService {
      * its target: a molecular assembler only accepts crafting patterns, and an
      * adapter target must accept every input. The simulation is read-only.
      */
-    private static ProviderAcceptance patternProviderAcceptance(PatternProviderLogic logic, IPatternDetails pattern) {
+    private static boolean patternProviderAccepts(PatternProviderLogic logic, IPatternDetails pattern) {
         if (!pattern.supportsPushInputsToExternalInventory() || PROVIDER_HOST_FIELD == null) {
-            return ProviderAcceptance.ACCEPT;
+            return true;
         }
         PatternProviderLogicHost host;
         try {
             Object hostObject = PROVIDER_HOST_FIELD.get(logic);
             if (!(hostObject instanceof PatternProviderLogicHost providerHost)) {
-                return ProviderAcceptance.ACCEPT;
+                return true;
             }
             host = providerHost;
         } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return ProviderAcceptance.ACCEPT;
+            return true;
         }
         BlockEntity providerBlock = host.getBlockEntity();
         if (providerBlock == null || !(providerBlock.getLevel() instanceof ServerLevel level)) {
-            return ProviderAcceptance.ACCEPT;
+            return true;
         }
         Set<Direction> sides = activeSides(logic, host);
         if (sides.isEmpty()) {
-            return ProviderAcceptance.NOTHING;
+            return false;
         }
         List<InputProbe> probes = inputProbes(pattern);
         if (probes.isEmpty()) {
-            return ProviderAcceptance.ACCEPT;
+            return true;
         }
         IActionSource source = actionSource(logic);
-        boolean anyTarget = false;
-        ProviderAcceptance rejection = null;
-        boolean mixedRejection = false;
         for (Direction side : sides) {
             BlockPos targetPos = providerBlock.getBlockPos().relative(side);
             BlockEntity targetBlock = level.getBlockEntity(targetPos);
@@ -192,79 +161,39 @@ public final class CpuDiagnosisService {
                     // processing pattern (e.g. one producing a fluid) is
                     // rejected even though the assembler is idle.
                     if (pattern instanceof IMolecularAssemblerSupportedPattern) {
-                        return ProviderAcceptance.ACCEPT;
-                    }
-                    anyTarget = true;
-                    if (rejection == null) {
-                        rejection = ProviderAcceptance.ITEM_ONLY;
-                    } else if (rejection != ProviderAcceptance.ITEM_ONLY) {
-                        mixedRejection = true;
+                        return true;
                     }
                     // Other sides may still accept the pattern; keep checking.
                     continue;
                 }
                 // Another crafting machine may have its own pattern rules;
                 // without a way to ask it read-only, do not claim a mismatch.
-                return ProviderAcceptance.ACCEPT;
+                return true;
             }
             PatternProviderTarget target =
                     PatternProviderTarget.get(level, targetPos, targetBlock, side, source);
             if (target == null) {
                 continue;
             }
-            anyTarget = true;
-            boolean hasItemCap = hasCapability(targetBlock, side, ForgeCapabilities.ITEM_HANDLER);
-            boolean hasFluidCap = hasCapability(targetBlock, side, ForgeCapabilities.FLUID_HANDLER);
-            boolean hasStorageCap = hasCapability(targetBlock, side, Capabilities.STORAGE);
-            boolean itemRejected = false;
-            boolean fluidRejected = false;
             boolean allAccepted = true;
             for (InputProbe probe : probes) {
                 long inserted;
                 try {
                     inserted = target.insert(probe.key, 1L, Actionable.SIMULATE);
                 } catch (RuntimeException ignored) {
-                    return ProviderAcceptance.ACCEPT;
+                    return true;
                 }
                 if (inserted <= 0L) {
                     allAccepted = false;
-                    if (probe.kind == InputKind.ITEM) {
-                        itemRejected = true;
-                    } else if (probe.kind == InputKind.FLUID) {
-                        fluidRejected = true;
-                    }
+                    break;
                 }
             }
             if (allAccepted) {
-                return ProviderAcceptance.ACCEPT;
-            }
-            // Only claim "only items/only fluids" when the capability data
-            // agrees with the rejected key types; unusual filtered containers
-            // fall back to the generic "container rejects" reason instead of a
-            // wrong label.
-            ProviderAcceptance sideRejection;
-            if (fluidRejected && hasItemCap && !hasFluidCap && !hasStorageCap) {
-                sideRejection = ProviderAcceptance.ITEM_ONLY;
-            } else if (itemRejected && hasFluidCap && !hasItemCap && !hasStorageCap) {
-                sideRejection = ProviderAcceptance.FLUID_ONLY;
-            } else if (!hasItemCap && !hasFluidCap && !hasStorageCap) {
-                sideRejection = ProviderAcceptance.NOTHING;
-            } else {
-                sideRejection = ProviderAcceptance.REJECTED;
-            }
-            if (rejection == null) {
-                rejection = sideRejection;
-            } else if (rejection != sideRejection) {
-                mixedRejection = true;
+                return true;
             }
         }
-        if (!anyTarget) {
-            return ProviderAcceptance.NOTHING;
-        }
-        if (mixedRejection) {
-            return ProviderAcceptance.REJECTED;
-        }
-        return rejection == null ? ProviderAcceptance.NOTHING : rejection;
+        // No side accepted the pattern (and none was unreadable/unknown).
+        return false;
     }
 
     private static List<InputProbe> inputProbes(IPatternDetails pattern) {
@@ -279,9 +208,7 @@ public final class CpuDiagnosisService {
                     continue;
                 }
                 AEKey key = stack.what();
-                InputKind kind = key instanceof AEItemKey ? InputKind.ITEM
-                        : key instanceof AEFluidKey ? InputKind.FLUID : InputKind.OTHER;
-                probes.add(new InputProbe(key, kind));
+                probes.add(new InputProbe(key));
                 break;
             }
         }
@@ -321,15 +248,6 @@ public final class CpuDiagnosisService {
             }
         }
         return IActionSource.empty();
-    }
-
-    private static boolean hasCapability(BlockEntity block, Direction side,
-                                         net.minecraftforge.common.capabilities.Capability<?> capability) {
-        try {
-            return block.getCapability(capability, side).isPresent();
-        } catch (RuntimeException ignored) {
-            return false;
-        }
     }
 
     private static boolean errorLogged;
@@ -737,31 +655,16 @@ public final class CpuDiagnosisService {
             return new DiagEntry(output, DiagCode.NO_PROVIDER, layer, List.of());
         }
         // A provider can be idle and still reject the pattern because its
-        // target container only accepts the other key type, accepts nothing,
-        // or is a molecular assembler that does not support this pattern.
+        // target container refuses it (wrong key type, filter, full, no target,
+        // or a molecular assembler that does not support this pattern).
         List<ICraftingProvider> usableProviders = new ArrayList<>(providers.size());
-        ProviderAcceptance rejection = null;
-        boolean mixedRejection = false;
         for (ICraftingProvider provider : providers) {
-            ProviderAcceptance acceptance = providerAcceptance(provider, pattern);
-            if (acceptance == ProviderAcceptance.ACCEPT) {
+            if (providerAccepts(provider, pattern)) {
                 usableProviders.add(provider);
-            } else if (rejection == null) {
-                rejection = acceptance;
-            } else if (rejection != acceptance) {
-                mixedRejection = true;
             }
         }
         if (usableProviders.isEmpty()) {
-            if (rejection == null || mixedRejection) {
-                return new DiagEntry(output, DiagCode.CONTAINER_REJECTED, layer, List.of());
-            }
-            return new DiagEntry(output, switch (rejection) {
-                case ITEM_ONLY -> DiagCode.CONTAINER_ITEM_ONLY;
-                case FLUID_ONLY -> DiagCode.CONTAINER_FLUID_ONLY;
-                case NOTHING -> DiagCode.CONTAINER_NONE;
-                default -> DiagCode.CONTAINER_REJECTED;
-            }, layer, List.of());
+            return new DiagEntry(output, DiagCode.CONTAINER_REJECTED, layer, List.of());
         }
         boolean allLocked = true;
         boolean anyBusy = false;
