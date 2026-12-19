@@ -1,6 +1,5 @@
 package com.deu.cpuuiplus.client;
 
-import appeng.api.stacks.AEKey;
 import appeng.menu.me.crafting.CraftingStatus;
 import appeng.menu.me.crafting.CraftingStatusEntry;
 import com.deu.cpuuiplus.CpuUiPlus;
@@ -9,7 +8,6 @@ import com.deu.cpuuiplus.diag.DiagEntry;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Holds the full status received from the server, the current filter/sort
@@ -154,33 +152,12 @@ public final class CpuTableModel {
     }
 
     private boolean matches(CraftingStatusEntry entry) {
-        AEKey key = entry.getWhat();
-        String displayName = key.getDisplayName().getString().toLowerCase(Locale.ROOT);
-        String id = key.getId().toString().toLowerCase(Locale.ROOT);
-        String modId = key.getModId().toLowerCase(Locale.ROOT);
-        for (String token : tokens) {
-            boolean hit;
-            if (token.startsWith("@")) {
-                String mod = token.substring(1);
-                hit = !mod.isEmpty() && (modId.contains(mod) || id.startsWith(mod + ":"));
-            } else {
-                hit = displayName.contains(token) || id.contains(token);
-            }
-            if (!hit) {
-                return false;
-            }
-        }
-        return true;
+        return KeyQuery.matches(entry.getWhat(), tokens);
     }
 
     public void setQuery(String query) {
         this.query = query;
-        String trimmed = query.trim().toLowerCase(Locale.ROOT);
-        if (trimmed.isEmpty()) {
-            tokens = List.of();
-        } else {
-            tokens = List.of(trimmed.split("\\s+"));
-        }
+        this.tokens = KeyQuery.parse(query);
     }
 
     public void setMode(SortMode mode) {
