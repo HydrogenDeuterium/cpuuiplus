@@ -10,3 +10,6 @@ scratch/
 
 # 第三方编译期依赖（不随仓库分发）
 libs/*.jar
+
+# 本机游戏实例路径（gameModsDir），不随仓库分发
+local.properties

@@ -74,3 +74,82 @@ tasks.register('verifyMixins') {
     }
 }
 tasks.named('build') { finalizedBy 'verifyMixins' }
+
+// Local game-instance wiring. Kept in local.properties (git-ignored) so a
+// public clone does not carry one machine's HMCL path; -PgameModsDir=... and
+// CPUUIPLUS_GAME_MODS_DIR override it for one-off builds.
+def localGameModsDir = {
+    def local = rootProject.file('local.properties')
+    if (!local.isFile()) {
+        return null
+    }
+    def props = new Properties()
+    local.withInputStream { props.load(it) }
+    return props.getProperty('gameModsDir')
+}
+def configuredGameModsDir = (project.findProperty('gameModsDir')
+        ?: System.getenv('CPUUIPLUS_GAME_MODS_DIR')
+        ?: localGameModsDir())?.toString()?.trim()
+
+// Default release behaviour: every successful `build` also replaces the
+// cpuuiplus jar in the game instance configured above. A running game locks the
+// old jar, so fail loudly instead of leaving two versions in mods/.
+tasks.register('installToGame') {
+    group = 'distribution'
+    description = 'Install this build into the configured game mods directory.'
+    dependsOn 'verifyMixins'
+    doLast {
+        if (!configuredGameModsDir) {
+            logger.lifecycle('[cpuuiplus] installToGame skipped: set gameModsDir in local.properties')
+            return
+        }
+        def modsDir = file(configuredGameModsDir)
+        if (!modsDir.isDirectory()) {
+            throw new GradleException("gameModsDir does not exist: ${modsDir}")
+        }
+        def target = tasks.jar.archiveFile.get().asFile
+        if (!target.isFile()) {
+            throw new GradleException("built jar not found: ${target}")
+        }
+        def old = (modsDir.listFiles() ?: [] as File[])
+                .findAll { it.isFile() && it.name ==~ /cpuuiplus-.*\.jar/ } as List<File>
+        old.findAll { it.name != target.name }.each { oldJar ->
+            RandomAccessFile probe = null
+            try {
+                probe = new RandomAccessFile(oldJar, 'rw')
+            } catch (IOException e) {
+                throw new GradleException(
+                        "cannot replace ${oldJar.name} because the file is in use; close Minecraft and rebuild", e)
+            } finally {
+                probe?.close()
+            }
+        }
+
+        def temp = new File(modsDir, target.name + '.tmp')
+        temp.delete()
+        target.withInputStream { input ->
+            temp.withOutputStream { output -> output << input }
+        }
+        if (temp.length() != target.length()) {
+            temp.delete()
+            throw new GradleException("incomplete copy to ${temp}")
+        }
+        old.findAll { it.name != target.name }.each { oldJar ->
+            if (!oldJar.delete()) {
+                temp.delete()
+                throw new GradleException("failed to remove old ${oldJar.name}; is Minecraft still running?")
+            }
+        }
+        def installed = new File(modsDir, target.name)
+        if (installed.exists() && !installed.delete()) {
+            temp.delete()
+            throw new GradleException("failed to replace ${installed.name}; is Minecraft still running?")
+        }
+        if (!temp.renameTo(installed)) {
+            temp.delete()
+            throw new GradleException("failed to install ${installed.name}")
+        }
+        logger.lifecycle("[cpuuiplus] installed ${target.name} -> ${installed}")
+    }
+}
+tasks.named('build') { finalizedBy 'installToGame' }
