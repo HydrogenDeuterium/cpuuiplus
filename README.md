@@ -97,7 +97,7 @@ $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-21.0.8.9-hotspot'
 ```
 
 产物：`build/libs/cpuuiplus-0.8.0.jar`。`build` 结束后 `verifyMixins` 会校验 `cpuuiplus.mixins.json` 里列出的每个类都存在于 jar 中（防止 0.6.0/0.6.1 那种启动崩溃）。
-`build` 成功后还会自动执行 `installToGame`：把新 jar 复制到本机游戏实例的 `mods/`，并删除其中旧的 `cpuuiplus-*.jar`，因此构建完直接开游戏就是新版本。游戏还开着时旧 jar 被占用，任务会报错并保留旧版本，不会留下两个 jar。游戏路径写在本机 `local.properties` 的 `gameModsDir=...`（已被 `.gitignore` 忽略），也可用 `-PgameModsDir=...` 或环境变量 `CPUUIPLUS_GAME_MODS_DIR` 临时覆盖；未配置时只跳过安装并打印提示，不影响构建。
+`build` 成功后还会自动执行 `installToGame`：把新 jar 复制到本机游戏实例的 `mods/`，并删除其中旧的 `cpuuiplus-*.jar`，因此构建完直接开游戏就是新版本。游戏路径写在本机 `local.properties` 的 `gameModsDir=...`（已被 `.gitignore` 忽略），也可用 `-PgameModsDir=...` 或环境变量 `CPUUIPLUS_GAME_MODS_DIR` 临时覆盖；未配置时只跳过安装并打印提示，不影响构建。
 
 构建前把以下两个编译期依赖放进 `libs/`（**不入库**，已在 `.gitignore` 中忽略）：
 - `libs/appliedenergistics2-forge-15.4.10.jar`（AE2，`compileOnly`，不打进产物）

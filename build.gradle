@@ -92,8 +92,7 @@ def configuredGameModsDir = (project.findProperty('gameModsDir')
         ?: localGameModsDir())?.toString()?.trim()
 
 // Default release behaviour: every successful `build` also replaces the
-// cpuuiplus jar in the game instance configured above. A running game locks the
-// old jar, so fail loudly instead of leaving two versions in mods/.
+// cpuuiplus jar in the game instance configured above.
 tasks.register('installToGame') {
     group = 'distribution'
     description = 'Install this build into the configured game mods directory.'
@@ -113,17 +112,6 @@ tasks.register('installToGame') {
         }
         def old = (modsDir.listFiles() ?: [] as File[])
                 .findAll { it.isFile() && it.name ==~ /cpuuiplus-.*\.jar/ } as List<File>
-        old.findAll { it.name != target.name }.each { oldJar ->
-            RandomAccessFile probe = null
-            try {
-                probe = new RandomAccessFile(oldJar, 'rw')
-            } catch (IOException e) {
-                throw new GradleException(
-                        "cannot replace ${oldJar.name} because the file is in use; close Minecraft and rebuild", e)
-            } finally {
-                probe?.close()
-            }
-        }
 
         def temp = new File(modsDir, target.name + '.tmp')
         temp.delete()
@@ -137,13 +125,13 @@ tasks.register('installToGame') {
         old.findAll { it.name != target.name }.each { oldJar ->
             if (!oldJar.delete()) {
                 temp.delete()
-                throw new GradleException("failed to remove old ${oldJar.name}; is Minecraft still running?")
+                throw new GradleException("failed to remove old ${oldJar.name}")
             }
         }
         def installed = new File(modsDir, target.name)
         if (installed.exists() && !installed.delete()) {
             temp.delete()
-            throw new GradleException("failed to replace ${installed.name}; is Minecraft still running?")
+            throw new GradleException("failed to replace ${installed.name}")
         }
         if (!temp.renameTo(installed)) {
             temp.delete()
