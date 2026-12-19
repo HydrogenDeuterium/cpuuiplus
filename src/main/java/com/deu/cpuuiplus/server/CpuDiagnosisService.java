@@ -1,23 +1,15 @@
 package com.deu.cpuuiplus.server;
 
 import appeng.api.config.LockCraftingMode;
-import appeng.api.config.Actionable;
 import appeng.api.crafting.IPatternDetails;
-import appeng.api.implementations.blockentities.ICraftingMachine;
 import appeng.api.networking.crafting.ICraftingProvider;
-import appeng.api.networking.security.IActionSource;
-import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
-import appeng.blockentity.crafting.IMolecularAssemblerSupportedPattern;
-import appeng.blockentity.crafting.MolecularAssemblerBlockEntity;
 import appeng.crafting.execution.CraftingCpuLogic;
 import appeng.crafting.execution.ExecutingCraftingJob;
 import appeng.crafting.inv.ListCraftingInventory;
 import appeng.crafting.pattern.AEProcessingPattern;
 import appeng.helpers.patternprovider.PatternProviderLogic;
-import appeng.helpers.patternprovider.PatternProviderLogicHost;
-import appeng.helpers.patternprovider.PatternProviderTarget;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.service.CraftingService;
 import com.deu.cpuuiplus.CpuUiPlus;
@@ -26,16 +18,10 @@ import com.deu.cpuuiplus.diag.DiagCode;
 import com.deu.cpuuiplus.diag.DiagEntry;
 import com.deu.cpuuiplus.diag.DiagSnapshot;
 import com.mojang.logging.LogUtils;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import org.slf4j.Logger;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -60,9 +46,8 @@ import java.util.Set;
  *     <li>{@link DiagCode#LOCKED}: all usable providers are locked</li>
  *     <li>{@link DiagCode#BUSY}: no provider accepts the pattern right now because
  *         at least one usable provider is still busy with the previous push</li>
- *     <li>{@link DiagCode#CONTAINER_REJECTED}: all matching providers' target
- *         containers refuse the pattern (wrong key type, filter, full, or no
- *         target container)</li>
+ *     <li>{@link DiagCode#CONTAINER_REJECTED}: AE2's own push attempt was
+ *         refused while a provider is idle and unlocked</li>
  *     <li>{@link DiagCode#READY}: the pattern could be dispatched</li>
  *     <li>{@link DiagCode#OUTPUT_BLOCKED}: the final output cannot be stored</li>
  * </ul>
@@ -72,9 +57,11 @@ import java.util.Set;
  * Providers are checked together: a single free provider makes the row ready;
  * only when none is free is the row reported as locked or waiting for a push.</p>
  *
- * <p>This is a heuristic snapshot, not a change to AE2's behaviour: AE2 has no
- * dispatch queue, so for several patterns with the same output the attribution
- * is a best guess. All failures degrade to "no diagnosis" and are logged once.</p>
+ * <p>Container rejection is not re-derived here: the provider mixins record the
+ * boolean AE2 already got from {@code pushPattern}. This remains a heuristic
+ * snapshot, not a change to AE2's behaviour: AE2 has no dispatch queue, so for
+ * several patterns with the same output the attribution is a best guess. All
+ * failures degrade to "no diagnosis" and are logged once.</p>
  */
 public final class CpuDiagnosisService {
 
@@ -91,165 +78,6 @@ public final class CpuDiagnosisService {
     private static final String GTL_ME_PATTERN_PART = "IMEPatternPartMachine";
     private static final String GTL_ME_CRAFT_IO_PART = "IMECraftIOPart";
 
-    private record InputProbe(AEKey key) {
-    }
-
-    /**
-     * Whether the provider's target can take this pattern. Unknown or
-     * unreadable state returns true so the service never invents a blocker.
-     */
-    private static boolean providerAccepts(ICraftingProvider provider, IPatternDetails pattern) {
-        if (implementsNamed(provider.getClass(), GTL_ME_CRAFT_IO_PART)) {
-            // GTL's molecular assembler IO part only stores the first output;
-            // it returns false for a fluid (or any other non-item) output.
-            GenericStack[] outputs = pattern.getOutputs();
-            return outputs.length > 0 && outputs[0] != null && outputs[0].what() instanceof AEItemKey;
-        }
-        if (provider instanceof PatternProviderLogic logic) {
-            try {
-                return patternProviderAccepts(logic, pattern);
-            } catch (RuntimeException ignored) {
-                return true;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Mirrors the checks {@code PatternProviderLogic.pushPattern} performs on
-     * its target: a molecular assembler only accepts crafting patterns, and an
-     * adapter target must accept every input. The simulation is read-only.
-     */
-    private static boolean patternProviderAccepts(PatternProviderLogic logic, IPatternDetails pattern) {
-        if (!pattern.supportsPushInputsToExternalInventory() || PROVIDER_HOST_FIELD == null) {
-            return true;
-        }
-        PatternProviderLogicHost host;
-        try {
-            Object hostObject = PROVIDER_HOST_FIELD.get(logic);
-            if (!(hostObject instanceof PatternProviderLogicHost providerHost)) {
-                return true;
-            }
-            host = providerHost;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return true;
-        }
-        BlockEntity providerBlock = host.getBlockEntity();
-        if (providerBlock == null || !(providerBlock.getLevel() instanceof ServerLevel level)) {
-            return true;
-        }
-        Set<Direction> sides = activeSides(logic, host);
-        if (sides.isEmpty()) {
-            return false;
-        }
-        List<InputProbe> probes = inputProbes(pattern);
-        if (probes.isEmpty()) {
-            return true;
-        }
-        IActionSource source = actionSource(logic);
-        for (Direction side : sides) {
-            BlockPos targetPos = providerBlock.getBlockPos().relative(side);
-            BlockEntity targetBlock = level.getBlockEntity(targetPos);
-            if (targetBlock == null) {
-                continue;
-            }
-            ICraftingMachine machine = ICraftingMachine.of(level, targetPos, side, targetBlock);
-            if (machine != null && machine.acceptsPlans()) {
-                if (targetBlock instanceof MolecularAssemblerBlockEntity
-                        || targetBlock.getClass().getName().contains("MolecularAssembler")) {
-                    // The assembler only supports crafting-table patterns. A
-                    // processing pattern (e.g. one producing a fluid) is
-                    // rejected even though the assembler is idle.
-                    if (pattern instanceof IMolecularAssemblerSupportedPattern) {
-                        return true;
-                    }
-                    // Other sides may still accept the pattern; keep checking.
-                    continue;
-                }
-                // Another crafting machine may have its own pattern rules;
-                // without a way to ask it read-only, do not claim a mismatch.
-                return true;
-            }
-            PatternProviderTarget target =
-                    PatternProviderTarget.get(level, targetPos, targetBlock, side, source);
-            if (target == null) {
-                continue;
-            }
-            boolean allAccepted = true;
-            for (InputProbe probe : probes) {
-                long inserted;
-                try {
-                    inserted = target.insert(probe.key, 1L, Actionable.SIMULATE);
-                } catch (RuntimeException ignored) {
-                    return true;
-                }
-                if (inserted <= 0L) {
-                    allAccepted = false;
-                    break;
-                }
-            }
-            if (allAccepted) {
-                return true;
-            }
-        }
-        // No side accepted the pattern (and none was unreadable/unknown).
-        return false;
-    }
-
-    private static List<InputProbe> inputProbes(IPatternDetails pattern) {
-        List<InputProbe> probes = new ArrayList<>();
-        for (IPatternDetails.IInput input : pattern.getInputs()) {
-            GenericStack[] possible = input.getPossibleInputs();
-            if (possible == null) {
-                continue;
-            }
-            for (GenericStack stack : possible) {
-                if (stack == null || stack.what() == null) {
-                    continue;
-                }
-                AEKey key = stack.what();
-                probes.add(new InputProbe(key));
-                break;
-            }
-        }
-        return probes;
-    }
-
-    private static Set<Direction> activeSides(PatternProviderLogic logic, PatternProviderLogicHost host) {
-        if (PROVIDER_ACTIVE_SIDES_METHOD != null) {
-            try {
-                Object result = PROVIDER_ACTIVE_SIDES_METHOD.invoke(logic);
-                if (result instanceof Set<?> rawSides) {
-                    Set<Direction> sides = EnumSet.noneOf(Direction.class);
-                    for (Object side : rawSides) {
-                        if (side instanceof Direction direction) {
-                            sides.add(direction);
-                        }
-                    }
-                    return sides;
-                }
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // fall back to the configured targets below
-            }
-        }
-        EnumSet<Direction> targets = host.getTargets();
-        return targets == null ? Set.of() : EnumSet.copyOf(targets);
-    }
-
-    private static IActionSource actionSource(PatternProviderLogic logic) {
-        if (PROVIDER_ACTION_SOURCE_FIELD != null) {
-            try {
-                Object source = PROVIDER_ACTION_SOURCE_FIELD.get(logic);
-                if (source instanceof IActionSource actionSource) {
-                    return actionSource;
-                }
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // the empty source is enough for read-only capability probes
-            }
-        }
-        return IActionSource.empty();
-    }
-
     private static boolean errorLogged;
     private static final Field JOB_FIELD = field(CraftingCpuLogic.class, "job");
     private static final Field TASKS_FIELD = field(ExecutingCraftingJob.class, "tasks");
@@ -257,11 +85,6 @@ public final class CpuDiagnosisService {
     private static final Field TASK_VALUE_FIELD = fieldByName(
             "appeng.crafting.execution.ExecutingCraftingJob$TaskProgress", "value");
     private static final Field USED_OPS_FIELD = field(CraftingCpuLogic.class, "usedOps");
-    private static final Field PROVIDER_HOST_FIELD = optionalField(PatternProviderLogic.class, "host");
-    private static final Field PROVIDER_ACTION_SOURCE_FIELD =
-            optionalField(PatternProviderLogic.class, "actionSource");
-    private static final Method PROVIDER_ACTIVE_SIDES_METHOD =
-            optionalMethod(PatternProviderLogic.class, "getActiveSides");
 
     private CpuDiagnosisService() {
     }
@@ -282,27 +105,6 @@ public final class CpuDiagnosisService {
         try {
             return field(Class.forName(className), name);
         } catch (ClassNotFoundException | RuntimeException e) {
-            return null;
-        }
-    }
-
-    /** Optional AE2 internals; missing fields/methods only disable that extra check. */
-    private static Field optionalField(Class<?> owner, String name) {
-        try {
-            Field field = owner.getDeclaredField(name);
-            field.setAccessible(true);
-            return field;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return null;
-        }
-    }
-
-    private static Method optionalMethod(Class<?> owner, String name) {
-        try {
-            Method method = owner.getDeclaredMethod(name);
-            method.setAccessible(true);
-            return method;
-        } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
     }
@@ -654,21 +456,10 @@ public final class CpuDiagnosisService {
         if (providers.isEmpty()) {
             return new DiagEntry(output, DiagCode.NO_PROVIDER, layer, List.of());
         }
-        // A provider can be idle and still reject the pattern because its
-        // target container refuses it (wrong key type, filter, full, no target,
-        // or a molecular assembler that does not support this pattern).
-        List<ICraftingProvider> usableProviders = new ArrayList<>(providers.size());
-        for (ICraftingProvider provider : providers) {
-            if (providerAccepts(provider, pattern)) {
-                usableProviders.add(provider);
-            }
-        }
-        if (usableProviders.isEmpty()) {
-            return new DiagEntry(output, DiagCode.CONTAINER_REJECTED, layer, List.of());
-        }
         boolean allLocked = true;
         boolean anyBusy = false;
-        for (ICraftingProvider provider : usableProviders) {
+        boolean anyFree = false;
+        for (ICraftingProvider provider : providers) {
             boolean locked = false;
             if (provider instanceof PatternProviderLogic providerLogic) {
                 try {
@@ -684,15 +475,23 @@ public final class CpuDiagnosisService {
                 allLocked = false;
                 try {
                     if (!provider.isBusy()) {
-                        // One free provider is enough for AE2 to accept this pattern.
-                        return new DiagEntry(output, DiagCode.READY, layer, List.of());
+                        anyFree = true;
+                    } else {
+                        anyBusy = true;
                     }
-                    anyBusy = true;
                 } catch (RuntimeException ignored) {
                     // A provider whose busy state cannot be read is not safely free.
                     anyBusy = true;
                 }
             }
+        }
+        // AE2 itself just told us whether the push succeeded. A free provider
+        // with a fresh refusal from AE2 is the only container-rejection signal
+        // we use; without an observed refusal we must not invent one.
+        boolean rejected = CpuPushObserver.recentlyRejected(pattern);
+        if (anyFree) {
+            return new DiagEntry(output, rejected ? DiagCode.CONTAINER_REJECTED : DiagCode.READY,
+                    layer, List.of());
         }
         if (allLocked) {
             return new DiagEntry(output, DiagCode.LOCKED, layer, List.of());
@@ -700,7 +499,8 @@ public final class CpuDiagnosisService {
         if (anyBusy) {
             return new DiagEntry(output, DiagCode.BUSY, layer, List.of());
         }
-        return new DiagEntry(output, DiagCode.READY, layer, List.of());
+        return new DiagEntry(output, rejected ? DiagCode.CONTAINER_REJECTED : DiagCode.READY,
+                layer, List.of());
     }
 
     private static long saturatingAdd(long left, long right) {
